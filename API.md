@@ -566,6 +566,12 @@ camera_view_matrix :: proc(c: Camera) -> matrix[4, 4]f32
 camera_world_matrix :: proc(c: Camera) -> matrix[4, 4]f32
 ```
 
+Each `set_camera` with a camera, and each switch into a render texture,
+takes one projection slot, and a frame has 31 (`MAX_PROJECTION_SLOTS` is
+32; slot 0 is the window's, so returning to the screen with no camera is
+free). Going over asserts. For per-object movement use
+`push_transform`, which costs no slot.
+
 ## Blend Modes
 
 ```odin

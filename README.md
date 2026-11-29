@@ -1,4 +1,4 @@
-# odin-wgpu
+# w2d
 
 A 2D game development library for [Odin](https://odin-lang.org/) using WebGPU (wgpu-native). One codebase runs on desktop (macOS, Linux, Windows) and web (WASM).
 
@@ -38,13 +38,17 @@ odin run tools/build_web -- examples/hello --serve # Web + dev server
 
 ## Features
 
-- **Drawing** — rectangles, lines, circles, rounded rects, ellipses, polygons, polylines, Béziers, arcs, gradients, textures (PNG/BMP/TGA), sub-region blitting, tinting
+- **Drawing** — rectangles, lines, circles, triangles, rounded rects, ellipses, polygons, polylines, Béziers, arcs, gradients, textures (PNG/BMP/TGA), sub-region blitting and flipping, tinting
+- **Textures** — per-texture filter (nearest/linear) and wrap (clamp/repeat/mirror) modes
 - **Transforms** — a push/pop transform stack applied on the CPU (no flush), composing with the camera; text follows too
-- **Text** — TTF font loading via fontstash, measurement, outlined text, default embedded font
-- **Input** — keyboard (went down/up/held), mouse (position, delta, buttons), system and custom cursors
+- **Camera, render textures, scissor and blend modes** — alpha, additive and multiply
+- **Text** — TTF font loading via fontstash, measurement, font metrics, outlined text, default embedded font
+- **Input** — keyboard (went down/up/held), mouse (position, delta, buttons, scroll), gamepads (desktop and web), system and custom cursors, and `inject_*` for synthetic input
 - **Audio** — load/play/pause/stop, volume/pan/pitch, buses, spatial audio, looping
-- **Shaders** — custom WGSL shaders with automatic uniform parsing and hot-swapping
+- **Shaders** — custom WGSL shaders (full or fragment-only) with automatic uniform parsing and hot-swapping
 - **Assets** — compile-time embedded registry; dev builds read from disk and hot-reload textures, shaders, audio and raw data files
+- **Readback** — `read_pixels`, `save_screenshot`, `save_render_texture`
+- **Headless and automation** — `init_headless` for tests; `W2D_HEADLESS`, `W2D_SCRIPT`, `W2D_RECORD` and `W2D_SCREENSHOT` drive any game with no window and no code changes (see `API.md`)
 - **Cross-platform** — desktop (SDL3/native Cocoa + wgpu) and web (JS canvas + wgpu + Web Audio)
 - **Stats** — built-in FPS, frame time, draw calls, quad count overlay via `draw_stats()`
 
@@ -54,7 +58,9 @@ odin run tools/build_web -- examples/hello --serve # Web + dev server
 
 ```
 init(width, height, title)
+init_headless(width, height, scale?, frame_time?)
 run(init_proc, frame_proc, shutdown_proc)
+quit()
 get_frame_time() -> f32
 get_time() -> f64
 get_screen_size() -> (int, int)
@@ -103,6 +109,10 @@ get_mouse_delta() -> Vec2
 mouse_button_went_down(button) -> bool
 mouse_button_went_up(button) -> bool
 mouse_button_is_held(button) -> bool
+get_scroll_delta() -> Vec2
+gamepad_button_went_down/went_up/is_held(pad, button) -> bool
+get_gamepad_axis(pad, axis) -> f32
+inject_key / inject_mouse_move / inject_mouse_button / inject_scroll
 show_cursor() / hide_cursor()
 set_cursor(system_cursor)
 set_custom_cursor(pixels, width, height, hot_x, hot_y)
@@ -137,15 +147,27 @@ destroy_shader(&shader)
 | Example | What it shows |
 |---------|--------------|
 | `examples/hello` | Colored rectangles |
+| `examples/shapes` | Shape primitives, gradients and the transform stack |
 | `examples/texture` | PNG loading, raw pixel textures, sprite sheets |
 | `examples/keyboard` | WASD movement, key states |
 | `examples/mouse` | Cursor tracking, system/custom cursors, click detection |
+| `examples/gamepad` | Sticks, buttons, triggers, hot-plug and rumble |
 | `examples/text` | Font loading, measurement, outlined text |
+| `examples/slug-text` | GPU Bézier text (Slug) beside the built-in text |
 | `examples/audio` | Sound playback |
 | `examples/shader` | Custom WGSL shader with uniforms |
 | `examples/lighting` | Array uniforms, additive/multiply blend modes, failed-shader fallback |
+| `examples/camera` | Pan, zoom and rotate |
+| `examples/render_texture` | Drawing into an offscreen texture |
+| `examples/scissor` | Clipping to a rectangle |
+| `examples/screenshot` | Reading back a frame and saving a PNG |
+| `examples/hotreload` | Asset registry and dev-mode hot reload |
 | `examples/collisions` | Collision detection |
-| `examples/lemmings` | Full game: sprites, animation, terrain, audio |
+| `examples/navmesh` | Click to pathfind around obstacles |
+| `examples/ui` | The `ui` package: toolbar with hover/click states |
+| `examples/showcase` | Most features in one interactive scene |
+
+`just example=shapes shot` renders any example headless and writes `build/shots/shapes.png`.
 
 ## Architecture
 
@@ -154,15 +176,19 @@ Backends are selected at compile time — your game code doesn't need to specify
 - **macOS** — native Cocoa window + wgpu renderer + miniaudio
 - **Desktop (other)** — SDL3 window + wgpu renderer + miniaudio
 - **Web** — JS canvas + wgpu renderer + Web Audio
+- **Headless** — null window (offscreen target) + wgpu renderer, for tests and automation
+
+Gamepads go through SDL3 on every desktop platform (including macOS) and the browser Gamepad API on web.
 
 The library is structured as:
 
 ```
 engine (public API)  ->  core/ (shared types & interfaces)
                      ->  backend/ (platform wiring)
-                     ->  window/{sdl3,darwin,glfw,js}
+                     ->  window/{sdl3,darwin,js,null}
                      ->  render/wgpu/
                      ->  audio/{miniaudio,webaudio}
+                     ->  gamepad/{sdl3,js}
 ```
 
 ## Known issues
