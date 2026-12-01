@@ -683,12 +683,12 @@ shader_encode_uniform :: proc(
 	src_len, src_stride: int
 	elem: ^runtime.Type_Info
 	#partial switch info in runtime.type_info_base(type_info_of(value.id)).variant {
-	case runtime.Type_Info_Array:
+	case ^runtime.Type_Info_Array:
 		src_data, src_len, src_stride, elem = value.data, info.count, info.elem_size, info.elem
-	case runtime.Type_Info_Slice:
+	case ^runtime.Type_Info_Slice:
 		raw := (^runtime.Raw_Slice)(value.data)
 		src_data, src_len, src_stride, elem = raw.data, raw.len, info.elem_size, info.elem
-	case runtime.Type_Info_Dynamic_Array:
+	case ^runtime.Type_Info_Dynamic_Array:
 		raw := (^runtime.Raw_Dynamic_Array)(value.data)
 		src_data, src_len, src_stride, elem = raw.data, raw.len, info.elem_size, info.elem
 	case:
@@ -792,9 +792,9 @@ encode_uniform_value :: proc(
 		elem: ^runtime.Type_Info
 		count, stride: int
 		#partial switch info in base.variant {
-		case runtime.Type_Info_Array:
+		case ^runtime.Type_Info_Array:
 			elem, count, stride = info.elem, info.count, info.elem_size
-		case runtime.Type_Info_Matrix:
+		case ^runtime.Type_Info_Matrix:
 			// Only dense 4x4 (column-major, like WGSL); other shapes don't map.
 			if info.row_count != 4 || info.column_count != 4 || info.elem_stride != 4 {
 				return false
@@ -803,14 +803,14 @@ encode_uniform_value :: proc(
 				return false
 			}
 			elem, count, stride = info.elem, 16, info.elem_size
-		case runtime.Type_Info_Struct:
+		case ^runtime.Type_Info_Struct:
 			// A struct of n f32 fields with no padding, e.g. {x, y: f32}.
 			if int(info.field_count) != n || base.size != len(dst) {
 				return false
 			}
 			for i in 0 ..< n {
 				field := runtime.type_info_base(info.types[i])
-				if _, is_float := field.variant.(runtime.Type_Info_Float);
+				if _, is_float := field.variant.(^runtime.Type_Info_Float);
 				   !is_float || field.size != 4 {
 					return false
 				}
@@ -837,7 +837,7 @@ encode_uniform_value :: proc(
 
 @(private = "file")
 read_float :: proc(base: ^runtime.Type_Info, data: rawptr) -> (f64, bool) {
-	info, ok := base.variant.(runtime.Type_Info_Float)
+	info, ok := base.variant.(^runtime.Type_Info_Float)
 	if !ok || info.endianness != .Platform {
 		return 0, false
 	}
@@ -854,7 +854,7 @@ read_float :: proc(base: ^runtime.Type_Info, data: rawptr) -> (f64, bool) {
 
 @(private = "file")
 read_int :: proc(base: ^runtime.Type_Info, data: rawptr) -> (i128, bool) {
-	info, ok := base.variant.(runtime.Type_Info_Integer)
+	info, ok := base.variant.(^runtime.Type_Info_Integer)
 	if !ok || info.endianness != .Platform {
 		return 0, false
 	}
