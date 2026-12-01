@@ -2,8 +2,8 @@
   "dependencies": {
     "github.com/moomerman/odin-navmesh": {
       "ref": "main",
-      "sha": "3aa92199454b87a660ad0b72fe85be99314877b2",
-      "hash": "eb04341b39405f1872074f39461a040bb49ea727a638a94ce9fabca1f74fe3cd"
+      "sha": "56c36db8f0b53936cb0f883f9d6d358a5ea87583",
+      "hash": "5e9945759c4012cf379502874946cbd32367d1dfac6acafa534408174a2c8b6a"
     },
     "github.com/moomerman/odin-slug": {
       "ref": "wgpu-backend",
