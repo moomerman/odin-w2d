@@ -692,6 +692,11 @@ test_resize :: proc(step: int) -> bool {
 	sw, sh := w.get_screen_size()
 	if step == 1 {
 		expect(sw == 320 && sh == 200, "screen size 320x200 after resize")
+		fw, fh := w.get_framebuffer_size()
+		expect(
+			fw == int(320 * scale) && fh == int(200 * scale),
+			"framebuffer size is the screen size times the scale",
+		)
 		w.draw_rect({300, 180, 20, 20}, w.RED)
 		pixels, pw, ph, ok := w.read_pixels(context.temp_allocator)
 		expect(ok, "read_pixels after resize")

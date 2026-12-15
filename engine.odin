@@ -176,6 +176,14 @@ get_screen_size :: proc() -> (int, int) {
 	return int(w), int(h)
 }
 
+// Get the framebuffer size in physical pixels: get_screen_size times the
+// HiDPI backing scale. Size render textures with it when they are drawn 1:1
+// on screen, so they stay sharp on a HiDPI display.
+get_framebuffer_size :: proc() -> (int, int) {
+	w, h := ctx.window.get_framebuffer_size()
+	return int(w), int(h)
+}
+
 // Set the window mode (windowed, fixed-size, fullscreen, or borderless).
 set_window_mode :: proc(mode: Window_Mode) {
 	ctx.window.set_window_mode(mode)
