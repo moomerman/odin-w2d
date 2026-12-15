@@ -603,11 +603,17 @@ reset_scissor_rect :: proc()
 ```odin
 get_mouse_position :: proc() -> Vec2
 get_mouse_delta :: proc() -> Vec2
-get_scroll_delta :: proc(include_momentum: bool = true) -> Vec2
+get_scroll_delta :: proc(include_momentum: bool = true) -> Vec2 // in wheel steps: a notch is 1
 mouse_button_went_down :: proc(button: Mouse_Button) -> bool
 mouse_button_went_up :: proc(button: Mouse_Button) -> bool
 mouse_button_is_held :: proc(button: Mouse_Button) -> bool
 ```
+
+Scrolling is measured in wheel steps on every platform: one notch of a mouse
+wheel is 1, and trackpads and smooth wheels give fractions (macOS trackpad
+points and browser pixels are converted, ten points or 100 pixels to a step).
+Scale it by how far one notch should move: `zoom *= 1 + scroll.y * 0.1`,
+`offset -= scroll.y * 40`.
 
 ## Input - Keyboard
 

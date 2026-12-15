@@ -403,27 +403,23 @@ js_code_to_key :: proc(code: string) -> (core.Key, bool) {
 
 @(private = "file")
 js_wheel_callback :: proc(e: js.Event) {
-	// DOM convention: positive deltaY = scroll down, we want positive Y = up.
-	dx := f32(-e.wheel.delta[0])
-	dy := f32(-e.wheel.delta[1])
-
-	// Normalize line/page modes to approximate pixel values.
+	// In wheel steps, positive Y up (core.scroll_steps_from_dom).
+	mode: core.Dom_Delta_Mode
 	switch e.wheel.delta_mode {
 	case .Pixel:
-	// Already in pixels.
+		mode = .Pixel
 	case .Line:
-		dx *= 20
-		dy *= 20
+		mode = .Line
 	case .Page:
-		dx *= 400
-		dy *= 400
+		mode = .Page
 	}
+	steps := core.scroll_steps_from_dom({f32(e.wheel.delta[0]), f32(e.wheel.delta[1])}, mode)
 
 	append(
 		&js_events,
 		core.Event(
 			core.Mouse_Scroll_Event {
-				delta = {dx, dy},
+				delta = steps,
 				pos = {f32(e.mouse.client[0]), f32(e.mouse.client[1])},
 			},
 		),
