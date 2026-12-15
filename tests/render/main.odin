@@ -58,6 +58,7 @@ tests := []Test {
 	{name = "invalid_render_target", run = test_invalid_render_target},
 	{name = "text_draws", run = test_text_draws},
 	{name = "input_injection", run = test_input_injection},
+	{name = "text_input", run = test_text_input},
 	{name = "resize", run = test_resize, between = between_resize},
 	{name = "sampling_linear_filter", run = test_sampling_linear_filter},
 	{name = "sampling_wrap", run = test_sampling_wrap},
@@ -673,6 +674,32 @@ test_input_injection :: proc(step: int) -> bool {
 		expect(!w.key_is_held(.Space), "Space released")
 		expect(w.mouse_button_went_up(.Left), "left button went up")
 		expect(!w.mouse_button_is_held(.Left), "left button released")
+		return true
+	}
+	return false
+}
+
+// Typed text is per frame, separate from keys; key_pressed sees repeats.
+test_text_input :: proc(step: int) -> bool {
+	switch step {
+	case 0:
+		expect(w.get_text_input() == "", "no text before any is typed")
+		w.inject_text("Hé")
+		w.inject_text("\b\t\n\x7f\uf700") // control and macOS function-key codes
+		w.inject_text("#1 \"€\"")
+		w.inject_key(.Backspace, true)
+	case 1:
+		expect(w.get_text_input() == "Hé#1 \"€\"", "text arrives in order, controls dropped")
+		expect(!w.key_went_down(.H), "text presses no keys")
+		expect(w.key_pressed(.Backspace) && w.key_went_down(.Backspace), "a press is pressed")
+		w.inject_key(.Backspace, true, repeat = true)
+	case 2:
+		expect(w.get_text_input() == "", "text lasts one frame")
+		expect(!w.key_went_down(.Backspace), "a repeat is not a new press")
+		expect(w.key_pressed(.Backspace), "key_pressed sees the repeat")
+		w.inject_key(.Backspace, false)
+	case 3:
+		expect(!w.key_pressed(.Backspace), "released")
 		return true
 	}
 	return false

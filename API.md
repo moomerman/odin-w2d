@@ -218,8 +218,9 @@ anyway).
 
 ```
 frame 30  screenshot start.png
-frame 31  key Space down        # Key enum names, any case; down | up | tap
+frame 31  key Space down        # Key enum names, any case; down | up | tap | repeat
 frame 33  key Space up
+frame 40  text "Hi #1"          # typed text; `#` in quotes is text; \" and \\ escape
 frame 50  mouse move 320 200    # window coordinates
 frame 50  mouse move 320 200 4 0  # optional delta to report (default: change in position)
 frame 51  mouse click left      # down | up | click, left | right | middle
@@ -242,8 +243,8 @@ faster than 60 Hz the recorded session runs fast. Lines are flushed frame by
 frame, so a crash keeps what was recorded, and the file ends with `quit` at
 the frame the run stopped. Per frame, mouse motion is one `mouse move` to
 the final position (with the frame's delta when it is not the change in
-position), and scrolling one `scroll` with and one without `momentum`. Key
-repeats only re-report a held key and are left out. Resizes, gamepads and
+position), scrolling one `scroll` with and one without `momentum`, and
+typed text one `text`. Key repeats are kept, as `key X repeat`. Resizes, gamepads and
 screenshots are not recorded. A game that calls `inject_*` itself injects
 again on replay, on top of the recorded copies.
 
@@ -606,6 +607,18 @@ mouse_button_is_held :: proc(button: Mouse_Button) -> bool
 key_went_down :: proc(key: Key) -> bool
 key_went_up :: proc(key: Key) -> bool
 key_is_held :: proc(key: Key) -> bool
+key_pressed :: proc(key: Key) -> bool // went down, or the OS repeated it while held
+```
+
+## Input - Text
+
+The characters typed this frame, after the keyboard layout, Shift, AltGr and
+dead keys: what a text field inserts. Control keys (Backspace, Return, Tab,
+arrows) are not text; read them with `key_pressed`. Ctrl and Cmd chords are
+shortcuts and produce no text. On desktop (SDL3), macOS and the web.
+
+```odin
+get_text_input :: proc() -> string // UTF-8, usually empty; valid until the next frame
 ```
 
 ## Input - Gamepad
@@ -636,7 +649,8 @@ backend, and is the only input under `init_headless`. Events are applied at
 the start of the next frame, as if the OS had delivered them.
 
 ```odin
-inject_key :: proc(key: Key, down: bool)
+inject_key :: proc(key: Key, down: bool, repeat := false) // repeat: seen by key_pressed only
+inject_text :: proc(text: string) // typed characters, for get_text_input
 inject_mouse_move :: proc(pos: Vec2) // delta is the distance from the previous position
 inject_mouse_button :: proc(button: Mouse_Button, down: bool) // at the pointer's position
 inject_scroll :: proc(delta: Vec2, momentum := false) // momentum: OS inertia, left out by get_scroll_delta(false)

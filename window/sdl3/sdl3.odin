@@ -63,6 +63,11 @@ sdl3_init :: proc(width, height: int, title: string, on_resize: proc()) {
 	if sdl3_window == nil {
 		fmt.panicf("SDL.CreateWindow error: %s", SDL.GetError())
 	}
+	// Typed text arrives as TEXT_INPUT events only while text input is on.
+	// On desktop that is all it does (no on-screen keyboard), so leave it on.
+	if !SDL.StartTextInput(sdl3_window) {
+		fmt.eprintfln("[w2d] SDL.StartTextInput failed: %s", SDL.GetError())
+	}
 
 	sdl3_should_quit = false
 }
@@ -145,6 +150,10 @@ sdl3_poll_events :: proc() -> bool {
 				&sdl3_events,
 				core.Event(core.Key_Event{key = key, down = e.key.down, repeat = e.key.repeat}),
 			)
+		case .TEXT_INPUT:
+			for r in string(e.text.text) {
+				append(&sdl3_events, core.Event(core.Text_Event{char = r}))
+			}
 		}
 	}
 	return !sdl3_should_quit

@@ -4,6 +4,7 @@ package window_js
 import "core:encoding/base64"
 import "core:fmt"
 import "core:sys/wasm/js"
+import "core:unicode/utf8"
 import "vendor:wgpu"
 
 import core "../../core"
@@ -146,12 +147,23 @@ js_mouse_button_callback :: proc(e: js.Event) {
 
 @(private = "file")
 js_key_callback :: proc(e: js.Event) {
-	key, ok := js_code_to_key(e.key.code)
-	if !ok do return
-	append(
-		&js_events,
-		core.Event(core.Key_Event{key = key, down = e.kind == .Key_Down, repeat = e.key.repeat}),
-	)
+	if key, ok := js_code_to_key(e.key.code); ok {
+		append(
+			&js_events,
+			core.Event(
+				core.Key_Event{key = key, down = e.kind == .Key_Down, repeat = e.key.repeat},
+			),
+		)
+	}
+	// The browser's `key` is the typed character ("a", "A", "é") or a name
+	// ("Enter", "Shift", "Dead"): one character means text. Ctrl and Cmd
+	// chords are shortcuts, not text.
+	if e.kind == .Key_Down && !e.key.ctrl && !e.key.meta {
+		if utf8.rune_count_in_string(e.key.key) == 1 {
+			r, _ := utf8.decode_rune_in_string(e.key.key)
+			append(&js_events, core.Event(core.Text_Event{char = r}))
+		}
+	}
 }
 
 @(private = "file")

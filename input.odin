@@ -1,6 +1,7 @@
 package engine
 
 import "core"
+import "core:unicode/utf8"
 
 @(private = "file")
 MOUSE_BUTTON_COUNT :: len(core.Mouse_Button)
@@ -21,6 +22,9 @@ Input_State :: struct {
 	key_held:                 [KEY_COUNT]bool,
 	key_went_down:            [KEY_COUNT]bool,
 	key_went_up:              [KEY_COUNT]bool,
+	key_repeated:             [KEY_COUNT]bool,
+	// The text typed this frame, UTF-8 (see get_text_input).
+	text:                     [dynamic]u8,
 	// Gamepad snapshots. The backend fills `gamepads_curr` each frame; `gamepads_prev`
 	// holds the previous frame so the accessors can derive went-down / went-up edges.
 	gamepads_curr:            [core.MAX_GAMEPADS]core.Gamepad_State,
@@ -52,6 +56,8 @@ process_input :: proc() {
 	input.mouse_went_up = {}
 	input.key_went_down = {}
 	input.key_went_up = {}
+	input.key_repeated = {}
+	resize(&input.text, 0)
 
 	// Apply deferred mouse-up events from the previous frame. If a new
 	// down event arrives this frame it will cancel the defer below.
@@ -126,7 +132,9 @@ apply_event :: proc(event: core.Event) {
 	case core.Key_Event:
 		k := int(e.key)
 		if e.down {
-			if !e.repeat {
+			if e.repeat {
+				input.key_repeated[k] = true
+			} else {
 				input.key_went_down[k] = true
 			}
 			input.key_held[k] = true
@@ -134,13 +142,31 @@ apply_event :: proc(event: core.Event) {
 			input.key_held[k] = false
 			input.key_went_up[k] = true
 		}
+	case core.Text_Event:
+		if is_text_char(e.char) {
+			bytes, n := utf8.encode_rune(e.char)
+			append(&input.text, ..bytes[:n])
+		}
 	}
+}
+
+// A character that can be typed: not a control character, a surrogate, or
+// one of the private-use codes macOS gives function and arrow keys.
+@(private = "package")
+is_text_char :: proc(r: rune) -> bool {
+	switch r {
+	case 0 ..< 0x20, 0x7f ..< 0xa0, 0xd800 ..= 0xdfff, 0xe000 ..= 0xf8ff:
+		return false
+	}
+	return r <= utf8.MAX_RUNE
 }
 
 @(private = "package")
 input_shutdown :: proc() {
 	delete(input.injected)
 	input.injected = nil
+	delete(input.text)
+	input.text = nil
 }
 
 
@@ -194,6 +220,20 @@ key_went_up :: proc(key: Key) -> bool {
 // Returns true if the key is currently held down.
 key_is_held :: proc(key: Key) -> bool {
 	return input.key_held[int(key)]
+}
+
+// Returns true if the key was pressed this frame, or the OS repeated it
+// because it is held: what a text field wants for Backspace or the arrows.
+key_pressed :: proc(key: Key) -> bool {
+	return input.key_went_down[int(key)] || input.key_repeated[int(key)]
+}
+
+// The text typed this frame, UTF-8, in order: the characters the keyboard
+// layout produced (Shift, AltGr and dead keys applied). Empty most frames.
+// Valid until the next frame. Use the key procs for Backspace, Return and
+// the arrows, which are not text.
+get_text_input :: proc() -> string {
+	return string(input.text[:])
 }
 
 //---------//
@@ -317,9 +357,22 @@ set_custom_cursor :: proc(pixels: []u8, width, height: int, hot_x: int = 0, hot_
 // delivered them, so the went_down / went_up / is_held queries see them from
 // that frame's frame proc onwards.
 
-// Queue a key press (down = true) or release.
-inject_key :: proc(key: Key, down: bool) {
-	append(&input.injected, core.Event(core.Key_Event{key = key, down = down}))
+// Queue a key press (down = true) or release. A repeat is the OS repeating
+// a held key: key_pressed sees it, key_went_down does not.
+inject_key :: proc(key: Key, down: bool, repeat := false) {
+	append(
+		&input.injected,
+		core.Event(core.Key_Event{key = key, down = down, repeat = repeat && down}),
+	)
+}
+
+// Queue typed text: one text event per character, as a keyboard would send
+// them. get_text_input returns it on the next frame. Only text: it presses
+// no keys, so inject Backspace or Return with inject_key.
+inject_text :: proc(text: string) {
+	for r in text {
+		append(&input.injected, core.Event(core.Text_Event{char = r}))
+	}
 }
 
 // Queue a pointer move to `pos` (window coordinates). The mouse delta is the

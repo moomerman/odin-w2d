@@ -190,6 +190,16 @@ native_poll_events :: proc() -> bool {
 					),
 				)
 			}
+			// The typed characters, after the layout and dead keys. Command
+			// and Control chords are shortcuts, not text; the engine drops
+			// control and function-key (private-use) characters.
+			if event->modifierFlags() & {.Command, .Control} == {} {
+				if chars := event->characters(); chars != nil {
+					for r in chars->odinString() {
+						append(&events, core.Event(core.Text_Event{char = r}))
+					}
+				}
+			}
 
 		case .KeyUp:
 			key := key_from_macos_keycode(event->keyCode())

@@ -125,6 +125,7 @@ Event :: union {
 	Mouse_Button_Event,
 	Mouse_Scroll_Event,
 	Key_Event,
+	Text_Event,
 }
 
 Mouse_Move_Event :: struct {
@@ -148,4 +149,11 @@ Key_Event :: struct {
 	key:    Key,
 	down:   bool, // true = pressed, false = released
 	repeat: bool, // true if this is a key-repeat event
+}
+
+// One typed character, after the keyboard layout, Shift and dead keys
+// are applied. Control characters (Backspace, Return, Tab...) are keys,
+// not text, so they never arrive here.
+Text_Event :: struct {
+	char: rune,
 }
