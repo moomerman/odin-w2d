@@ -31,6 +31,9 @@ package engine
 //	frame 31  key Space down           # Key enum names, any case
 //	frame 33  key Space up
 //	frame 40  key Return tap           # down this frame, up the next
+//	frame 45  key Return repeat        # the OS repeating a held key
+//	frame 41  text "Hi #1"             # typed text (get_text_input); `#` in
+//	                                   # quotes is text; \" and \\ escape
 //	frame 50  mouse move 320 200       # window coordinates
 //	frame 51  mouse move 320 200 4 0   # with the delta to report (default:
 //	                                   # the distance from the last position)
@@ -58,8 +61,9 @@ package engine
 // motion becomes one `mouse move` to the final position, with the frame's
 // total delta when that is not simply the change in position (relative
 // motion, a press away from the pointer), and scrolling one `scroll` line
-// with and one without momentum; key repeats, which only re-report a held key, are left
-// out. Resizes are not input and are not recorded.
+// with and one without momentum; typed text becomes one `text` line. Key
+// repeats are kept (key_pressed sees them). Resizes are not input and are
+// not recorded.
 
 import "core:fmt"
 import "core:os"
@@ -76,6 +80,7 @@ AUTOMATION_FRAME_TIME :: 1.0 / 60.0
 Command_Kind :: enum {
 	Screenshot,
 	Key,
+	Text,
 	Mouse_Move,
 	Mouse_Button,
 	Scroll,
@@ -87,13 +92,13 @@ Command_Kind :: enum {
 Command :: struct {
 	frame:  int,
 	kind:   Command_Kind,
-	path:   string, // Screenshot (owned)
+	path:   string, // Screenshot path, Text text (owned)
 	key:    Key,
 	button: Mouse_Button,
 	down:   bool,
 	vec:    Vec2, // Mouse_Move position, Scroll delta, Resize size
 	delta:  Vec2, // Mouse_Move, when flag is set
-	flag:   bool, // Mouse_Move: delta given; Scroll: momentum
+	flag:   bool, // Mouse_Move: delta given; Scroll: momentum; Key: repeat
 	done:   bool,
 	tried:  bool, // Screenshot: a save was attempted and failed
 }
@@ -196,7 +201,9 @@ automation_begin_frame :: proc() {
 		command.done = true
 		switch command.kind {
 		case .Key:
-			inject_key(command.key, command.down)
+			inject_key(command.key, command.down, command.flag)
+		case .Text:
+			inject_text(command.path)
 		case .Mouse_Move:
 			if command.flag {
 				inject_mouse_move_delta(command.vec, command.delta)
@@ -299,28 +306,82 @@ automation_load_script :: proc(path: string) {
 	}
 	defer delete(data)
 
-	text := string(data)
+	script := string(data)
 	line_no := 0
-	for line in strings.split_lines_iterator(&text) {
+	for line in strings.split_lines_iterator(&script) {
 		line_no += 1
-		content := line
-		if hash := strings.index_byte(content, '#'); hash >= 0 {
-			content = content[:hash]
-		}
+		content, text, has_text, quote_message := script_split_line(line)
+		defer delete(text)
 		fields := strings.fields(content)
 		defer delete(fields)
-		if len(fields) == 0 {
+		if len(fields) == 0 && !has_text {
 			continue
 		}
-		if message := automation_parse_line(fields); message != "" {
+		message := quote_message
+		if message == "" {
+			message = automation_parse_line(fields, text, has_text)
+		}
+		if message != "" {
 			automation_fatal("%s:%d: %s\n    %s", path, line_no, message, strings.trim_space(line))
 		}
 	}
 }
 
+// Split a script line at its quoted string, if it has one, and drop its
+// comment: a `#` outside the quotes. `content` is the line before the
+// quotes (or the whole line), `text` the string between them, unescaped
+// (owned). Only \\ and \" are escapes; nothing may follow the closing quote
+// but a comment.
+@(private = "file")
+script_split_line :: proc(
+	line: string,
+) -> (
+	content: string,
+	text: string,
+	has_text: bool,
+	message: string,
+) {
+	content = line
+	for i in 0 ..< len(line) {
+		switch line[i] {
+		case '#':
+			return line[:i], "", false, ""
+		case '"':
+			content, has_text = line[:i], true
+			b := strings.builder_make()
+			rest := line[i + 1:]
+			for len(rest) > 0 && rest[0] != '"' {
+				if rest[0] == '\\' {
+					if len(rest) < 2 || (rest[1] != '\\' && rest[1] != '"') {
+						strings.builder_destroy(&b)
+						return content, "", true, `only \\ and \" are escapes in a quoted string`
+					}
+					rest = rest[1:]
+				}
+				strings.write_byte(&b, rest[0])
+				rest = rest[1:]
+			}
+			if len(rest) == 0 {
+				strings.builder_destroy(&b)
+				return content, "", true, "the quoted string has no closing quote"
+			}
+			rest = strings.trim_space(rest[1:])
+			if len(rest) > 0 && rest[0] != '#' {
+				strings.builder_destroy(&b)
+				return content, "", true, "nothing may follow the quoted string but a comment"
+			}
+			return content, strings.to_string(b), true, ""
+		}
+	}
+	return
+}
+
 // Parse one script line into commands. Returns "" or what is wrong with it.
 @(private = "file")
-automation_parse_line :: proc(fields: []string) -> string {
+automation_parse_line :: proc(fields: []string, text: string, has_text: bool) -> string {
+	if has_text && (len(fields) != 3 || fields[2] != "text") {
+		return `only a text command takes a quoted string: frame <n> text "..."`
+	}
 	if len(fields) < 3 || fields[0] != "frame" {
 		return "expected: frame <n> <command> ..."
 	}
@@ -341,7 +402,7 @@ automation_parse_line :: proc(fields: []string) -> string {
 		add({frame = frame, kind = .Screenshot, path = strings.clone(args[0])})
 	case "key":
 		if len(args) != 2 {
-			return "expected: key <Name> down|up|tap"
+			return "expected: key <Name> down|up|tap|repeat"
 		}
 		key, key_ok := script_value(Key, args[0])
 		if !key_ok {
@@ -353,9 +414,16 @@ automation_parse_line :: proc(fields: []string) -> string {
 		case "tap":
 			add({frame = frame, kind = .Key, key = key, down = true})
 			add({frame = frame + 1, kind = .Key, key = key, down = false})
+		case "repeat":
+			add({frame = frame, kind = .Key, key = key, down = true, flag = true})
 		case:
-			return "expected: key <Name> down|up|tap"
+			return "expected: key <Name> down|up|tap|repeat"
 		}
+	case "text":
+		if !has_text {
+			return `expected: text "<characters>"`
+		}
+		add({frame = frame, kind = .Text, path = strings.clone(text)})
 	case "mouse":
 		if len(args) > 0 && args[0] == "move" {
 			numbers: [4]f32
@@ -426,7 +494,7 @@ automation_parse_line :: proc(fields: []string) -> string {
 		}
 		add({frame = frame, kind = .Quit})
 	case:
-		return "unknown command (screenshot, key, mouse, scroll, resize, quit)"
+		return "unknown command (screenshot, key, text, mouse, scroll, resize, quit)"
 	}
 	return ""
 }
@@ -463,6 +531,7 @@ script_name :: proc(value: $E) -> string {
 recorder: struct {
 	file:            ^os.File,
 	lines:           strings.Builder, // this frame's key and button lines, in order
+	text:            strings.Builder, // this frame's typed text, escaped
 	scroll:          Vec2, // this frame's scrolling without momentum
 	scroll_momentum: Vec2, // and with
 	mouse_pos:       Vec2, // pointer position as of the last line written
@@ -492,14 +561,19 @@ automation_record_event :: proc(event: core.Event) {
 			recorder.scroll += e.delta
 		}
 	case core.Key_Event:
-		if !e.repeat {
-			fmt.sbprintfln(
-				b,
-				"frame %d key %s %s",
-				ctx.frame_count,
-				script_name(e.key),
-				e.down ? "down" : "up",
-			)
+		fmt.sbprintfln(
+			b,
+			"frame %d key %s %s",
+			ctx.frame_count,
+			script_name(e.key),
+			e.repeat && e.down ? "repeat" : e.down ? "down" : "up",
+		)
+	case core.Text_Event:
+		if is_text_char(e.char) {
+			if e.char == '\\' || e.char == '"' {
+				strings.write_byte(&recorder.text, '\\')
+			}
+			strings.write_rune(&recorder.text, e.char)
 		}
 	}
 }
@@ -524,6 +598,9 @@ automation_record_frame :: proc() {
 		recorder.mouse_pos = pos
 	}
 	strings.write_string(&head, strings.to_string(recorder.lines))
+	if len(recorder.text.buf) > 0 {
+		fmt.sbprintfln(&head, `frame %d text "%s"`, frame, strings.to_string(recorder.text))
+	}
 	if recorder.scroll != {} {
 		fmt.sbprintfln(&head, "frame %d scroll %v %v", frame, recorder.scroll.x, recorder.scroll.y)
 	}
@@ -537,6 +614,7 @@ automation_record_frame :: proc() {
 		)
 	}
 	strings.builder_reset(&recorder.lines)
+	strings.builder_reset(&recorder.text)
 	recorder.scroll, recorder.scroll_momentum = {}, {}
 	if len(head.buf) > 0 {
 		record_write(strings.to_string(head))
@@ -552,6 +630,7 @@ record_finish :: proc() {
 	record_write(fmt.tprintf("frame %d quit\n", ctx.frame_count))
 	os.close(recorder.file)
 	strings.builder_destroy(&recorder.lines)
+	strings.builder_destroy(&recorder.text)
 	recorder = {}
 }
 

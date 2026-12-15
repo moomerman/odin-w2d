@@ -116,6 +116,7 @@ frame :: proc(dt: f32) {
 		if w.key_went_down(key) do fmt.sbprintf(&log, " %v+", key)
 		if w.key_went_up(key) do fmt.sbprintf(&log, " %v-", key)
 		if w.key_is_held(key) do fmt.sbprintf(&log, " %v", key)
+		if w.key_pressed(key) do fmt.sbprintf(&log, " %v*", key)
 	}
 	for button in w.Mouse_Button {
 		if w.mouse_button_went_down(button) do fmt.sbprintf(&log, " %v+", button)
@@ -124,7 +125,8 @@ frame :: proc(dt: f32) {
 	}
 	fmt.sbprintfln(
 		&log,
-		" pos=%v delta=%v scroll=%v/%v",
+		" text=%q pos=%v delta=%v scroll=%v/%v",
+		w.get_text_input(),
 		w.get_mouse_position(),
 		w.get_mouse_delta(),
 		w.get_scroll_delta(),
@@ -143,6 +145,8 @@ push_window_events :: proc(next: int) {
 		push(core.Key_Event{key = .Z, down = true})
 	case 21:
 		push(core.Key_Event{key = .Z, down = true, repeat = true}) // not a new press
+		push(core.Text_Event{char = 'z'})
+		push(core.Text_Event{char = '\b'}) // a control character is not text
 	case 22:
 		push(core.Key_Event{key = .Z, down = false})
 	case 23:
@@ -180,10 +184,15 @@ check_live :: proc(n: int) {
 		check(w.get_scroll_delta(false) == w.Vec2{}, "momentum scroll left out")
 	case 18:
 		check(w.get_mouse_delta() == w.Vec2{5, -5}, "scripted delta without a move")
+	case 19:
+		check(w.get_text_input() == `Hé #1 \ "q"`, "scripted text")
 	case 20:
 		check(w.key_went_down(.Z), "window key Z went down")
+		check(!w.key_went_down(.Space) && w.key_pressed(.Space), "scripted Space repeat")
 	case 21:
 		check(!w.key_went_down(.Z) && w.key_is_held(.Z), "Z repeat is not a new press")
+		check(w.key_pressed(.Z), "Z repeat is pressed")
+		check(w.get_text_input() == "z", "window text, control character dropped")
 	case 23:
 		check(w.mouse_button_went_down(.Middle), "window middle button went down")
 		check(w.get_mouse_position() == w.Vec2{50, 60}, "button press moves the pointer")
@@ -206,6 +215,8 @@ check_recording :: proc(path: string) {
 	text := string(data)
 	check(strings.count(text, "frame 10 mouse move") == 1, "one move line for frame 10")
 	check(strings.count(text, "frame 25 mouse move") == 1, "one move line for frame 25")
-	check(strings.count(text, "frame 21 key") == 0, "no line for the key repeat")
+	check(strings.count(text, "frame 21 key Z repeat") == 1, "the key repeat is recorded")
+	check(strings.count(text, `frame 19 text "Hé #1 \\ \"q\""`) == 1, "text recorded, escaped")
+	check(strings.count(text, `frame 21 text "z"`) == 1, "window text recorded")
 	check(strings.has_suffix(text, "frame 30 quit\n"), "ends with quit at frame 30")
 }
