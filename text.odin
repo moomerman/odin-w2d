@@ -1,6 +1,16 @@
 package engine
 
+import "core:math"
 import "vendor:fontstash"
+
+// Text is rasterised at the size it lands on the target, in physical
+// pixels: the requested size times the target's pixel density (the HiDPI
+// scale on screen, 1 in a render texture), the camera's zoom and the
+// transform stack's scale. Glyphs are then placed in whole target pixels
+// whenever the mapping is an unrotated, uniform scale, so text is drawn
+// 1:1 from the atlas and stays sharp. Rotated or skewed text is drawn from
+// the same atlas with linear filtering. Sizes and positions given to the
+// text procs stay in drawing units (logical pixels on screen).
 
 FONT_ATLAS_SIZE :: 1024
 
@@ -73,6 +83,7 @@ load_font :: proc(data: []u8) -> Font {
 			width  = fs.width,
 			height = fs.height,
 		}
+		set_texture_filter(atlas_tex, .Linear) // for rotated text; aligned text is 1:1
 	} else {
 		// Reuse the atlas texture from the first font.
 		atlas_tex = text_state.fonts[1].atlas
@@ -101,13 +112,31 @@ draw_text_ex :: proc(font: Font, text: string, pos: Vec2, size: f32, color: Colo
 	fd := &text_state.fonts[int(font)]
 	fs := &text_state.fs
 
+	// Map drawing units to target pixels and rasterise at that scale.
+	m := _units_to_pixels()
+	scale := math.sqrt(abs(m.a * m.d - m.b * m.c))
+	if scale <= 0 {
+		return
+	}
 	fontstash.SetFont(fs, fd.fs_font)
-	fontstash.SetSize(fs, size)
+	fontstash.SetSize(fs, size * scale)
 
 	// Sync atlas to GPU before drawing.
 	_update_font(fd)
 
-	iter := fontstash.TextIterInit(fs, pos.x, pos.y, text)
+	// Axis aligned: lay the glyphs out in target pixels from a whole-pixel
+	// origin (fontstash places each glyph on whole pixels from there), then
+	// map the quads back to drawing units. Otherwise lay out in drawing
+	// units scaled up, and scale the quads back down.
+	eps := 1e-4 * scale
+	aligned := abs(m.b) < eps && abs(m.c) < eps && m.a > 0 && abs(m.a - m.d) < eps
+	origin := pos * scale
+	if aligned {
+		p := transform_point(m, pos)
+		origin = {math.round(p.x), math.round(p.y)}
+	}
+
+	iter := fontstash.TextIterInit(fs, origin.x, origin.y, text)
 	quad: fontstash.Quad
 
 	for fontstash.TextIterNext(fs, &iter, &quad) {
@@ -122,12 +151,16 @@ draw_text_ex :: proc(font: Font, text: string, pos: Vec2, size: f32, color: Colo
 			{quad.s0, quad.t1}, // bottom-left
 		}
 
-		// Build screen-space destination rect.
+		// Destination rect in drawing units.
 		dst := Rect {
-			x = quad.x0,
-			y = quad.y0,
-			w = quad.x1 - quad.x0,
-			h = quad.y1 - quad.y0,
+			x = quad.x0 / scale,
+			y = quad.y0 / scale,
+			w = (quad.x1 - quad.x0) / scale,
+			h = (quad.y1 - quad.y0) / scale,
+		}
+		if aligned {
+			dst.x = (quad.x0 - m.tx) / m.a
+			dst.y = (quad.y0 - m.ty) / m.d
 		}
 
 		emit_quad(dst, uv, fd.atlas.handle, color)
@@ -189,14 +222,52 @@ measure_text_ex :: proc(font: Font, text: string, size: f32) -> Vec2 {
 	fd := &text_state.fonts[int(font)]
 	fs := &text_state.fs
 
+	// Measured at the screen's pixel density, as draw_text lays text out
+	// there, so a measured width matches the drawn one.
+	density := _screen_density()
 	fontstash.SetFont(fs, fd.fs_font)
-	fontstash.SetSize(fs, size)
+	fontstash.SetSize(fs, size * density)
 
 	bounds: [4]f32
 	advance := fontstash.TextBounds(fs, text, 0, 0, &bounds)
 	_, _, line_height := fontstash.VerticalMetrics(fs)
 
-	return {advance, line_height}
+	return {advance / density, line_height / density}
+}
+
+// Target pixels per drawing unit on screen: the HiDPI scale.
+@(private = "file")
+_screen_density :: proc() -> f32 {
+	ww, _ := ctx.window.get_window_size()
+	fw, _ := ctx.window.get_framebuffer_size()
+	if ww <= 0 || fw <= 0 {
+		return 1
+	}
+	return f32(fw) / f32(ww)
+}
+
+// The map from the current drawing units to target pixels: the transform
+// stack, then the camera, then the target's pixel density.
+@(private = "file")
+_units_to_pixels :: proc() -> Transform {
+	density: f32 = 1 // a render texture's units are its pixels
+	if _, in_texture := ctx.target_size.?; !in_texture {
+		density = _screen_density()
+	}
+	m := Transform {
+		a = density,
+		d = density,
+	}
+	if c, ok := ctx.camera.?; ok {
+		z := c.zoom if c.zoom != 0 else 1
+		view := transform_mul(
+			Transform{a = z, d = z, tx = c.offset.x, ty = c.offset.y},
+			transform_make({}, c.rotation),
+		)
+		view = transform_mul(view, Transform{a = 1, d = 1, tx = -c.target.x, ty = -c.target.y})
+		m = transform_mul(m, view)
+	}
+	return transform_mul(m, get_transform())
 }
 
 // Vertical metrics of a font at a given size, in pixels. draw_text places
@@ -269,6 +340,7 @@ _on_atlas_resize :: proc(data: rawptr, w, h: int) {
 			width  = w,
 			height = h,
 		}
+		set_texture_filter(new_atlas, .Linear)
 
 		// Update all font entries to point to the new atlas.
 		for i in 1 ..< len(text_state.fonts) {

@@ -18,6 +18,7 @@ package main
 import "core:fmt"
 import "core:image"
 import "core:image/png"
+import "core:math"
 import "core:os"
 import "core:strconv"
 import "core:strings"
@@ -57,6 +58,7 @@ tests := []Test {
 	{name = "scissor_render_texture", run = test_scissor_render_texture},
 	{name = "invalid_render_target", run = test_invalid_render_target},
 	{name = "text_draws", run = test_text_draws},
+	{name = "text_pixel_aligned", run = test_text_pixel_aligned},
 	{name = "input_injection", run = test_input_injection},
 	{name = "text_input", run = test_text_input},
 	{name = "resize", run = test_resize, between = between_resize},
@@ -642,6 +644,61 @@ test_text_draws :: proc(step: int) -> bool {
 	}
 	expect(lit > 50, "glyph pixels inside the measured box")
 	expect_color(at(s, 20 + size.x + 30, 40), w.BLACK, "nothing right of the text")
+	return true
+}
+
+// Text is rasterised at the target's pixel size and placed on whole pixels:
+// drawn at a fractional logical position on a scaled screen (and through a
+// fractional transform), it is pixel for pixel the same as the same string
+// drawn at size × scale at the rounded pixel position in a 1:1 render
+// texture. Before, glyphs were rasterised at 1x and stretched.
+test_text_pixel_aligned :: proc(step: int) -> bool {
+	TEXT :: "Hag 123 ~ Wq"
+	fw, fh := w.get_framebuffer_size()
+	rt := w.create_render_texture(fw, fh)
+	defer w.destroy_render_texture(&rt)
+
+	w.draw_text(TEXT, {20.3, 30.6}, 16)
+	w.push_transform({0.4, 0.2})
+	w.draw_text(TEXT, {20, 80}, 13)
+	w.pop_transform()
+
+	w.set_render_texture(rt, w.BLACK)
+	w.draw_text(TEXT, {math.round(20.3 * scale), math.round(30.6 * scale)}, 16 * scale)
+	w.draw_text(TEXT, {math.round(20.4 * scale), math.round(80.2 * scale)}, 13 * scale)
+	w.reset_render_texture()
+
+	screen := snap()
+	baked, bw, bh, ok := w.read_render_texture(rt, context.temp_allocator)
+	expect(ok && bw == screen.width && bh == screen.height, "read the render texture")
+	if !ok || bw != screen.width {return true}
+	lit, different := 0, 0
+	for i := 0; i < len(baked); i += 4 {
+		if baked[i] > 128 {lit += 1}
+		if abs(int(baked[i]) - int(screen.pixels[i])) > 1 {different += 1}
+	}
+	expect(lit > 100, "the text drew")
+	expect(different == 0, "screen text matches 1:1 text at the rounded position")
+	if different != 0 {fail("%d pixels differ", different)}
+
+	// What measure_text reports is what draw_text covers (top text only).
+	size := w.measure_text(TEXT, 16)
+	right := 0
+	for y in 0 ..< screen.height / 3 {
+		for x in 0 ..< screen.width {
+			if screen.pixels[(y * screen.width + x) * 4] > 60 {right = max(right, x)}
+		}
+	}
+	// The ink ends just inside the advance (the last glyph's side bearing).
+	ink, end := f32(right) / scale, 20.3 + size.x
+	expect(
+		ink <= end + 1 && ink >= end - 4,
+		fmt.tprintf(
+			"the measured width matches the drawn width (ink to %v, advance to %v)",
+			ink,
+			end,
+		),
+	)
 	return true
 }
 
