@@ -139,8 +139,13 @@ Mouse_Button_Event :: struct {
 	pos:    Vec2,
 }
 
+// Scrolling is measured in wheel steps on every platform: one notch of a
+// mouse wheel is 1 (positive Y = up/away from the user, positive X =
+// right). Trackpads and smooth wheels report fractions of a step. Window
+// backends convert what the OS reports with the procs below, which follow
+// SDL's conversions.
 Mouse_Scroll_Event :: struct {
-	delta:    Vec2, // scroll amount (positive Y = up/away from user, positive X = right)
+	delta:    Vec2, // scroll amount in wheel steps
 	pos:      Vec2, // mouse position at time of scroll
 	momentum: bool, // true if this is an OS-generated momentum/inertia event (macOS trackpad/Magic Mouse)
 }
@@ -156,4 +161,35 @@ Key_Event :: struct {
 // not text, so they never arrive here.
 Text_Event :: struct {
 	char: rune,
+}
+
+// macOS reports precise scrolling (trackpads, Magic Mouse) in points, about
+// ten to a wheel step; an ordinary wheel already reports steps.
+SCROLL_POINTS_PER_STEP :: 10
+
+scroll_steps_from_points :: proc(points: Vec2, precise: bool) -> Vec2 {
+	return points / SCROLL_POINTS_PER_STEP if precise else points
+}
+
+// A DOM wheel event's deltaMode.
+Dom_Delta_Mode :: enum {
+	Pixel,
+	Line,
+	Page,
+}
+
+// A DOM wheel event's delta (positive Y = down, as the DOM has it) in wheel
+// steps (positive Y = up): 100 pixels or 3 lines make a step (what browsers
+// send for one notch), and a page 80 steps.
+scroll_steps_from_dom :: proc(delta: Vec2, mode: Dom_Delta_Mode) -> Vec2 {
+	d := -delta
+	switch mode {
+	case .Pixel:
+		d /= 100
+	case .Line:
+		d /= 3
+	case .Page:
+		d *= 80
+	}
+	return d
 }

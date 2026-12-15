@@ -24,6 +24,7 @@ import "core:strconv"
 import "core:strings"
 
 import w "../.."
+import "../../core"
 
 WIDTH :: 640
 HEIGHT :: 360
@@ -61,6 +62,7 @@ tests := []Test {
 	{name = "text_pixel_aligned", run = test_text_pixel_aligned},
 	{name = "input_injection", run = test_input_injection},
 	{name = "text_input", run = test_text_input},
+	{name = "scroll_units", run = test_scroll_units},
 	{name = "resize", run = test_resize, between = between_resize},
 	{name = "sampling_linear_filter", run = test_sampling_linear_filter},
 	{name = "sampling_wrap", run = test_sampling_wrap},
@@ -737,6 +739,19 @@ test_input_injection :: proc(step: int) -> bool {
 }
 
 // Typed text is per frame, separate from keys; key_pressed sees repeats.
+// Scrolling is in wheel steps on every platform: what macOS and browsers
+// report is converted (the window backends call these).
+test_scroll_units :: proc(step: int) -> bool {
+	// A trackpad's 25 points are 2.5 steps; a wheel's steps stay as they are.
+	expect(core.scroll_steps_from_points({0, 25}, precise = true) == {0, 2.5}, "points to steps")
+	expect(core.scroll_steps_from_points({0, 1}, precise = false) == {0, 1}, "a wheel notch")
+	// The DOM's Y points down: one notch is 100 pixels, 3 lines.
+	expect(core.scroll_steps_from_dom({0, 100}, .Pixel) == {0, -1}, "100 DOM pixels")
+	expect(core.scroll_steps_from_dom({-3, 0}, .Line) == {1, 0}, "3 DOM lines")
+	expect(core.scroll_steps_from_dom({0, -1}, .Page) == {0, 80}, "a DOM page")
+	return true
+}
+
 test_text_input :: proc(step: int) -> bool {
 	switch step {
 	case 0:

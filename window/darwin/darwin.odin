@@ -265,13 +265,16 @@ native_poll_events :: proc() -> bool {
 
 		case .ScrollWheel:
 			pos := mouse_pos_from_event(event)
+			// Trackpads report points, ten or so to a wheel step: in steps,
+			// as SDL (and so Linux and Windows) reports them.
 			dx, dy := event->scrollingDelta()
+			precise := event->hasPreciseScrollingDeltas()
 			is_momentum := event->momentumPhase() != NS.EventPhase_None
 			append(
 				&events,
 				core.Event(
 					core.Mouse_Scroll_Event {
-						delta = {f32(dx), f32(dy)},
+						delta = core.scroll_steps_from_points({f32(dx), f32(dy)}, precise),
 						pos = pos,
 						momentum = is_momentum,
 					},

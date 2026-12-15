@@ -184,8 +184,9 @@ get_mouse_delta :: proc() -> Vec2 {
 	return input.mouse_delta
 }
 
-// Get the scroll wheel delta since the last frame.
-// Positive Y = up/away from user, positive X = right.
+// Get the scroll wheel delta since the last frame, in wheel steps: one
+// notch of a mouse wheel is 1 on every platform, and trackpads give
+// fractions. Positive Y = up/away from user, positive X = right.
 // Set include_momentum to false to ignore OS-generated inertia events
 // (macOS trackpad/Magic Mouse momentum scrolling).
 get_scroll_delta :: proc(include_momentum: bool = true) -> Vec2 {
