@@ -473,6 +473,14 @@ save_render_texture :: proc(rt: Render_Texture, path: string) -> bool // read_re
 
 ## Text
 
+Sizes and positions are in drawing units (logical pixels on screen). Glyphs
+are rasterised at the size they land on the target: times the HiDPI scale
+on screen, the camera zoom and the transform's scale. Unrotated text is
+placed on whole target pixels, so it is drawn 1:1 from the glyph atlas and
+stays sharp at any scale; rotated or skewed text is filtered linearly.
+`measure_text` measures at the screen's scale, so it matches what
+`draw_text` covers.
+
 ```odin
 load_font :: proc(data: []u8) -> Font
 get_default_font :: proc() -> Font
