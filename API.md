@@ -154,7 +154,8 @@ run :: proc(init_proc: proc(), frame_proc: proc(dt: f32), shutdown_proc: proc())
 get_frame_time :: proc() -> f32
 get_time :: proc() -> f64
 get_frame_count :: proc() -> int // frame being run: 0 in the first frame proc call; the N of script `frame N`
-get_screen_size :: proc() -> (int, int)
+get_screen_size :: proc() -> (int, int) // logical pixels (points)
+get_framebuffer_size :: proc() -> (int, int) // physical pixels: screen size times the HiDPI scale
 set_window_mode :: proc(mode: Window_Mode)
 set_vsync :: proc(enabled: bool) // default on; off = loop runs unthrottled, window updated ~60/s
 get_stats :: proc() -> Stats
