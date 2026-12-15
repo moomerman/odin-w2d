@@ -2,11 +2,13 @@
 // Demonstrates cursor visibility toggling, system cursor shapes, and custom cursors.
 package main
 
+import "core:math"
+
 import w "../.."
 
 RECT_SIZE :: 60
 
-scroll_y: f32
+scale: f32 = 1 // the rectangle's size, set by the scroll wheel
 color: w.Color
 cursor_hidden: bool
 cursor_index: int
@@ -97,13 +99,15 @@ frame :: proc(dt: f32) {
 
 	pos := w.get_mouse_position()
 	delta := w.get_mouse_delta()
+	// Each wheel step grows (or shrinks) the rectangle by a quarter, and a
+	// trackpad's fractions of a step by as much less. Clamping the scale
+	// itself, not a running total, means scrolling back responds at once.
 	scroll := w.get_scroll_delta(include_momentum = false)
-	scroll_y += scroll.y
+	scale = clamp(scale * math.pow(f32(1.25), scroll.y), 0.2, 5.0)
 
 	w.clear(w.DARK_GRAY)
 
 	// Draw a rectangle centered on the cursor, scaled by scroll wheel.
-	scale := clamp(1.0 + scroll_y * 0.1, 0.2, 5.0)
 	size := f32(RECT_SIZE) * scale
 	w.draw_rect({pos.x - size / 2, pos.y - size / 2, size, size}, color)
 
