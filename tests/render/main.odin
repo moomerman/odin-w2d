@@ -74,6 +74,11 @@ tests := []Test {
 	{name = "frame_count", run = test_frame_count},
 	{name = "save_render_texture", run = test_save_render_texture},
 	{name = "negative_source_flips", run = test_negative_source_flips},
+	{name = "audio_samples_play_on_their_frame", run = test_audio_samples_play},
+	{name = "audio_samples_resampled", run = test_audio_samples_resampled},
+	{name = "audio_reload_samples", run = test_audio_reload_samples},
+	{name = "audio_volume_and_pan", run = test_audio_volume_and_pan},
+	{name = "audio_capture_wav", run = test_audio_capture_wav},
 }
 
 scale: f32 = 1
@@ -117,6 +122,10 @@ init :: proc() {
 	w.set_shader_uniform(&glow_shader, "intensity", f32(1))
 	w.set_shader_uniform(&glow_shader, "falloff", f32(8))
 	small_rt = w.create_render_texture(16, 16)
+	if !w.init_audio() {
+		fmt.println("init_audio failed")
+		os.exit(1)
+	}
 	skip_filtered()
 }
 
@@ -1169,4 +1178,213 @@ test_negative_source_flips :: proc(step: int) -> bool {
 		}
 	}
 	return true
+}
+
+//-------//
+// AUDIO //
+//-------//
+
+// Headless audio mixes one frame's worth per frame (800 stereo samples at
+// 48 kHz and 1/60 s) and keeps it while capturing; the tests below play
+// generated tones and read the mix back.
+
+AUDIO_FRAME :: w.AUDIO_CAPTURE_SAMPLE_RATE / 60
+
+audio_first: int // the frame capture began on
+tone_source: w.Audio_Source
+
+// `seconds` of a sine at `hz`, mono, at `rate` (temp-allocated).
+tone :: proc(
+	hz: f32,
+	seconds: f32,
+	rate: int = w.AUDIO_CAPTURE_SAMPLE_RATE,
+	amplitude: f32 = 0.5,
+) -> []f32 {
+	n := int(seconds * f32(rate))
+	out := make([]f32, n, context.temp_allocator)
+	for &s, i in out {
+		s = amplitude * math.sin(2 * math.PI * hz * f32(i) / f32(rate))
+	}
+	return out
+}
+
+// One channel (0 left, 1 right) of interleaved stereo.
+channel :: proc(stereo: []f32, c: int) -> []f32 {
+	out := make([]f32, len(stereo) / 2, context.temp_allocator)
+	for &s, i in out {
+		s = stereo[i * 2 + c]
+	}
+	return out
+}
+
+// The pitch of a steady tone, from how often it crosses zero.
+pitch_of :: proc(samples: []f32) -> f32 {
+	crossings := 0
+	for i in 1 ..< len(samples) {
+		if (samples[i - 1] < 0) != (samples[i] < 0) {
+			crossings += 1
+		}
+	}
+	return f32(crossings) / 2 / (f32(len(samples)) / w.AUDIO_CAPTURE_SAMPLE_RATE)
+}
+
+near :: proc(got, want, tolerance: f32) -> bool {
+	return abs(got - want) <= tolerance
+}
+
+// A tone played on frame N starts at the very start of frame N's audio and
+// is silent before it; it has the pitch and length it was made with, and
+// nothing is left after it ends.
+test_audio_samples_play :: proc(step: int) -> bool {
+	switch step {
+	case 0:
+		tone_source = w.load_audio_from_samples(tone(440, 0.1))
+		expect(tone_source != w.AUDIO_SOURCE_NONE, "load_audio_from_samples gives a source")
+		expect(near(w.get_audio_duration(tone_source), 0.1, 0.001), "duration 0.1 s")
+		expect(w.begin_audio_capture(), "begin_audio_capture in a headless run")
+		audio_first = w.get_frame_count()
+	case 2:
+		w.play_audio(tone_source)
+	case 10:
+		frames := w.get_audio_capture_frames(audio_first, 10)
+		expect(len(frames) == 10 * AUDIO_FRAME * 2, "10 frames of stereo captured")
+		expect(len(w.get_audio_capture()) == 10 * AUDIO_FRAME * 2, "the whole capture so far")
+		expect(
+			w.audio_rms(w.get_audio_capture_frames(audio_first, 2)) == 0,
+			"silent before the play",
+		)
+		played := w.get_audio_capture_frames(audio_first + 2)
+		// The sine's first samples, 0 then 0.029, a sample late: the sound's
+		// resampler holds one.
+		expect(
+			played[2] == 0 && near(played[4], 0.0288, 0.001),
+			"the tone starts on its frame's first samples",
+		)
+		expect(played[5] == played[4], "mono plays in both channels")
+		loud := w.get_audio_capture_frames(audio_first + 2, 6) // 0.1 s
+		rms := w.audio_rms(channel(loud, 0))
+		if !near(rms, 0.5 * math.SQRT_TWO / 2, 0.02) {fail("tone rms %v, want about 0.354", rms)}
+		hz := pitch_of(channel(loud, 0))
+		if !near(hz, 440, 10) {fail("tone pitch %v Hz, want 440", hz)}
+		expect(
+			w.audio_rms(w.get_audio_capture_frames(audio_first + 8, 2)) == 0,
+			"silent once the 0.1 s tone ends",
+		)
+		w.end_audio_capture()
+		w.destroy_audio(tone_source)
+		return true
+	}
+	return false
+}
+
+// Samples at another rate are resampled to the mix's: a 440 Hz tone made at
+// 22050 Hz still sounds at 440 Hz for its 0.1 s.
+test_audio_samples_resampled :: proc(step: int) -> bool {
+	switch step {
+	case 0:
+		tone_source = w.load_audio_from_samples(tone(440, 0.1, 22050), 1, 22050)
+		expect(near(w.get_audio_duration(tone_source), 0.1, 0.001), "duration 0.1 s")
+		w.begin_audio_capture()
+		audio_first = w.get_frame_count()
+		w.play_audio(tone_source)
+	case 8:
+		loud := channel(w.get_audio_capture_frames(audio_first, 6), 0)
+		hz := pitch_of(loud[100:len(loud) - 100])
+		if !near(hz, 440, 10) {fail("resampled pitch %v Hz, want 440", hz)}
+		expect(w.audio_rms(w.get_audio_capture_frames(audio_first + 7)) == 0, "ends after 0.1 s")
+		w.end_audio_capture()
+		w.destroy_audio(tone_source)
+		return true
+	}
+	return false
+}
+
+// reload_audio_from_samples swaps the sound behind a handle: what was
+// playing stops, and the next play is the new sound.
+test_audio_reload_samples :: proc(step: int) -> bool {
+	@(static) playing: w.Audio_Instance
+	switch step {
+	case 0:
+		tone_source = w.load_audio_from_samples(tone(440, 1))
+		w.begin_audio_capture()
+		audio_first = w.get_frame_count()
+		playing = w.play_audio(tone_source)
+	case 3:
+		expect(w.is_audio_playing(playing), "the 1 s tone is still playing")
+		expect(w.reload_audio_from_samples(tone_source, tone(880, 0.5)), "reload ok")
+		expect(!w.is_audio_playing(playing), "reloading stopped it")
+		expect(near(w.get_audio_duration(tone_source), 0.5, 0.001), "new duration")
+	case 4:
+		expect(
+			w.audio_rms(w.get_audio_capture_frames(audio_first + 3)) == 0,
+			"silent after the reload",
+		)
+		w.play_audio(tone_source)
+	case 10:
+		hz := pitch_of(channel(w.get_audio_capture_frames(audio_first + 4, 6), 0))
+		if !near(hz, 880, 15) {fail("reloaded pitch %v Hz, want 880", hz)}
+		expect(
+			!w.reload_audio_from_samples(w.AUDIO_SOURCE_NONE, tone(1, 0.1)),
+			"unknown source fails",
+		)
+		w.stop_all_audio()
+		w.end_audio_capture()
+		w.destroy_audio(tone_source)
+		return true
+	}
+	return false
+}
+
+// The capture is the mix as heard: volume scales it, and a sound panned
+// hard left is silent on the right.
+test_audio_volume_and_pan :: proc(step: int) -> bool {
+	switch step {
+	case 0:
+		tone_source = w.load_audio_from_samples(tone(440, 0.2))
+		w.begin_audio_capture()
+		audio_first = w.get_frame_count()
+		params := w.default_audio_play_params()
+		params.volume = 0.5
+		params.pan = -1
+		w.play_audio(tone_source, params)
+	case 4:
+		mix := w.get_audio_capture_frames(audio_first, 4)
+		left := w.audio_rms(channel(mix, 0))
+		right := w.audio_rms(channel(mix, 1))
+		if !near(
+			left,
+			0.5 * 0.5 * math.SQRT_TWO / 2,
+			0.02,
+		) {fail("left rms %v, want about 0.177", left)}
+		if right > 0.001 {fail("right rms %v, want silence", right)}
+		w.end_audio_capture()
+		w.destroy_audio(tone_source)
+		return true
+	}
+	return false
+}
+
+// save_audio_capture writes a 16-bit stereo WAV that loads back as audio of
+// the same length.
+test_audio_capture_wav :: proc(step: int) -> bool {
+	OUT :: "build/tests-render-capture.wav"
+	switch step {
+	case 0:
+		tone_source = w.load_audio_from_samples(tone(440, 0.05))
+		w.begin_audio_capture()
+		w.play_audio(tone_source)
+	case 5:
+		expect(w.save_audio_capture(OUT), "save_audio_capture ok")
+		data, err := os.read_entire_file(OUT, context.temp_allocator)
+		expect(err == nil, "WAV readable")
+		expect(len(data) == 44 + 5 * AUDIO_FRAME * 2 * 2, "header + 5 frames of 16-bit stereo")
+		expect(string(data[0:4]) == "RIFF" && string(data[8:12]) == "WAVE", "RIFF WAVE header")
+		back := w.load_audio(OUT)
+		expect(near(w.get_audio_duration(back), 5.0 / 60, 0.001), "loads back, 5 frames long")
+		w.destroy_audio(back)
+		w.end_audio_capture()
+		w.destroy_audio(tone_source)
+		return true
+	}
+	return false
 }

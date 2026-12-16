@@ -37,3 +37,14 @@ automation_record_event :: proc(event: core.Event) {}
 
 @(private = "package")
 automation_record_frame :: proc() {}
+
+@(private = "package")
+automation_audio_capture_path :: proc() -> string {
+	return ""
+}
+
+@(private = "package")
+automation_audio_capture_saved :: proc() {}
+
+@(private = "package")
+automation_audio_capture_failed :: proc(message: string) {}

@@ -44,11 +44,14 @@ check-tests:
     odin check tests/render {{vet_flags}} -vet-packages:main
     odin check tests/automation {{vet_flags}} -vet-packages:main
     odin check tests/replay {{vet_flags}} -vet-packages:main
+    odin check tests/audio {{vet_flags}} -vet-packages:main
 
 # Headless tests (no window; needs a GPU): render and input at 1x and 2x
 # scale, then an ordinary program driven by a W2D_SCRIPT, then a W2D_RECORD
 # recording replayed and checked against the live run, and W2D_SCRIPT_ONLY
-# shutting out window input.
+# shutting out window input. Last, examples/tone played by a script with
+# W2D_AUDIO_CAPTURE, and the WAV checked: silence, then each note on its
+# frame at its pitch.
 test:
     mkdir -p build
     odin build tests/render -out:build/tests-render
@@ -66,6 +69,12 @@ test:
     W2D_HEADLESS=1 W2D_SCRIPT=tests/replay/script.txt ./build/tests-replay plain build/replay-plain.log
     W2D_HEADLESS=1 W2D_SCRIPT=tests/replay/script.txt W2D_SCRIPT_ONLY=1 ./build/tests-replay locked build/replay-locked.log
     cmp build/replay-plain.log build/replay-locked.log
+    odin build examples/tone -out:build/tone
+    odin build tests/audio -out:build/tests-audio
+    rm -f build/tone.wav build/tone-shot.png
+    W2D_HEADLESS=1 W2D_SCRIPT=tests/audio/script.txt W2D_AUDIO_CAPTURE=build/tone.wav ./build/tone
+    ./build/tests-audio build/tone.wav
+    test -s build/tone-shot.png
 
 # Run an example with no window and save a frame: just example=shapes shot
 # writes build/shots/shapes.png after `frames` frames. See automation.odin.

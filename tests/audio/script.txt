@@ -1,0 +1,6 @@
+# Drives examples/tone headless (just test): A (440 Hz) on frame 30, then
+# E5 (K is A5, G is E5) on frame 60. tests/audio checks the WAV.
+frame 30  key A tap
+frame 34  screenshot build/tone-shot.png
+frame 60  key G tap
+frame 90  quit

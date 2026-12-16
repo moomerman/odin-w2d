@@ -147,8 +147,8 @@ unconditionally, so every game links the audio stack even if it never calls
 `init_audio`. Odin forbids imports inside `when` blocks, so a
 `#config(W2D_NO_AUDIO, false)` switch on the import itself won't work; it
 would need a separate backend file selected by build tag, or a null audio
-backend chosen at link time. A null audio backend would also suit headless
-runs, which today mute miniaudio rather than skip it.
+backend chosen at link time. (Headless runs need no null backend: miniaudio
+runs there with no device, mixing one frame at a time for capture.)
 
 ### Video recording
 
