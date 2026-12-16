@@ -11,7 +11,8 @@ package engine
 //	W2D_HEADLESS=1 W2D_FRAMES=60 W2D_SCREENSHOT=out.png odin run mygame
 //	W2D_HEADLESS=1 W2D_SCRIPT=smoke.txt odin run mygame
 //
-//	W2D_HEADLESS=1     no window (as init_headless); audio is muted
+//	W2D_HEADLESS=1     no window (as init_headless); audio is mixed
+//	                   but not played
 //	W2D_SCALE=2        headless only: simulated HiDPI scale (default 1)
 //	W2D_SCRIPT=path    play a script (below); works windowed too
 //	W2D_SCRIPT_ONLY=1  with W2D_SCRIPT: ignore keyboard and mouse input
@@ -19,6 +20,8 @@ package engine
 //	W2D_FRAMES=n       quit before frame n (after n frames have run)
 //	W2D_SCREENSHOT=p   with W2D_FRAMES: save the last frame to p
 //	W2D_RECORD=path    write the input the game receives as a script
+//	W2D_AUDIO_CAPTURE=p headless only: save everything the game plays to p,
+//	                   a WAV, one frame of audio per frame (see init_audio)
 //
 // Any of these fixes dt at 1/60 s, so a run is repeatable frame for frame
 // (as long as the game itself does not read the wall clock or unseeded
@@ -105,10 +108,12 @@ Command :: struct {
 
 @(private = "file")
 automation: struct {
-	active:     bool,
-	commands:   [dynamic]Command,
-	last_frame: int, // highest frame any command refers to
-	failed:     bool,
+	active:             bool,
+	audio_capture:      string, // W2D_AUDIO_CAPTURE
+	audio_capture_done: bool, // it was written
+	commands:           [dynamic]Command,
+	last_frame:         int, // highest frame any command refers to
+	failed:             bool,
 }
 
 @(private = "package")
@@ -162,6 +167,10 @@ automation_configure :: proc() -> (config: Automation_Config) {
 
 	for command in automation.commands {
 		automation.last_frame = max(automation.last_frame, command.frame)
+	}
+
+	if path, found := env("W2D_AUDIO_CAPTURE"); found {
+		automation.audio_capture = path
 	}
 
 	if path, found := env("W2D_RECORD"); found {
@@ -261,6 +270,23 @@ automation_end_frame :: proc() {
 	}
 }
 
+// W2D_AUDIO_CAPTURE's path, or "".
+@(private = "package")
+automation_audio_capture_path :: proc() -> string {
+	return automation.audio_capture
+}
+
+@(private = "package")
+automation_audio_capture_saved :: proc() {
+	automation.audio_capture_done = true
+}
+
+@(private = "package")
+automation_audio_capture_failed :: proc(message: string) {
+	fmt.eprintfln("[w2d] %s", message)
+	automation.failed = true
+}
+
 // After shutdown: report anything the script asked for that did not happen
 // and exit non-zero if so.
 @(private = "package")
@@ -287,6 +313,14 @@ automation_finish :: proc() {
 		delete(command.path)
 	}
 	delete(automation.commands)
+	if automation.audio_capture != "" && !automation.audio_capture_done && !automation.failed {
+		fmt.eprintfln(
+			"[w2d] W2D_AUDIO_CAPTURE=%s was never written: the game did not call init_audio",
+			automation.audio_capture,
+		)
+		automation.failed = true
+	}
+	delete(automation.audio_capture)
 	failed := automation.failed
 	automation = {}
 	if failed {

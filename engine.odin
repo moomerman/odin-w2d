@@ -250,7 +250,7 @@ on_window_resize :: proc() {
 // Shut down the engine. Called internally after the user's shutdown_proc.
 @(private = "package")
 engine_shutdown :: proc() {
-	ctx.audio.shutdown()
+	shutdown_audio()
 	if input.gamepad_active {
 		ctx.gamepad.shutdown()
 	}

@@ -5,6 +5,7 @@ import "base:intrinsics"
 import "base:runtime"
 import "core:c"
 import "core:fmt"
+import "core:slice"
 import "core:strings"
 import "vendor:miniaudio"
 
@@ -14,11 +15,15 @@ import core "../../core"
 backend :: proc() -> core.Audio_Backend {
 	return core.Audio_Backend {
 		init = ma_init,
+		init_offline = ma_init_offline,
+		render = ma_render,
 		shutdown = ma_shutdown,
 		update = ma_update,
 		load = ma_load_audio,
 		load_from_bytes = ma_load_audio_from_bytes,
 		reload_from_bytes = ma_reload_audio_from_bytes,
+		load_from_samples = ma_load_audio_from_samples,
+		reload_from_samples = ma_reload_audio_from_samples,
 		destroy = ma_destroy_audio,
 		get_duration = ma_get_audio_duration,
 		play = ma_play_audio,
@@ -131,6 +136,39 @@ state: ^Miniaudio_State
 
 @(private = "file")
 ma_init :: proc(allocator: Maybe(runtime.Allocator)) -> bool {
+	return init_engine(allocator, nil)
+}
+
+// No device: the engine mixes only when ma_render asks, at `sample_rate`
+// in stereo, so a headless run hears exactly its frames' worth of audio.
+@(private = "file")
+ma_init_offline :: proc(allocator: Maybe(runtime.Allocator), sample_rate: int) -> bool {
+	config := miniaudio.engine_config_init()
+	config.noDevice = true
+	config.channels = core.AUDIO_MIX_CHANNELS
+	config.sampleRate = u32(sample_rate)
+	return init_engine(allocator, &config)
+}
+
+@(private = "file")
+ma_render :: proc(out: []f32) {
+	if state == nil || len(out) == 0 do return
+	frames := u64(len(out) / core.AUDIO_MIX_CHANNELS)
+	read: u64
+	if miniaudio.engine_read_pcm_frames(&state.engine, raw_data(out), frames, &read) != .SUCCESS {
+		read = 0
+	}
+	// Past the end of every sound the engine may read short: that is silence.
+	for &sample in out[read * core.AUDIO_MIX_CHANNELS:] {
+		sample = 0
+	}
+}
+
+@(private = "file")
+init_engine :: proc(
+	allocator: Maybe(runtime.Allocator),
+	config: ^miniaudio.engine_config,
+) -> bool {
 	if state != nil {
 		fmt.eprintln("audio: Already initialized")
 		return true
@@ -141,14 +179,14 @@ ma_init :: proc(allocator: Maybe(runtime.Allocator)) -> bool {
 	state = new(Miniaudio_State, alloc)
 	state.allocator = alloc
 
-	result := miniaudio.engine_init(nil, &state.engine)
+	result := miniaudio.engine_init(config, &state.engine)
 	if result != .SUCCESS {
 		fmt.eprintfln("audio: Failed to initialize miniaudio engine: %v", result)
 		state = nil
 		return false
 	}
 
-	result = miniaudio.sound_group_init(&state.engine, {}, nil, &state.main_sound_group)
+	result = miniaudio.sound_group_init(&state.engine, {.NO_PITCH}, nil, &state.main_sound_group)
 	if result != .SUCCESS {
 		fmt.eprintfln("audio: Failed to initialize main sound group: %v", result)
 		miniaudio.engine_uninit(&state.engine)
@@ -493,6 +531,89 @@ ma_reload_audio_from_bytes :: proc(source: core.Audio_Source, data: []u8) -> boo
 	return true
 }
 
+@(private = "file")
+ma_load_audio_from_samples :: proc(
+	samples: []f32,
+	channels: int,
+	sample_rate: int,
+) -> core.Audio_Source {
+	if state == nil {
+		fmt.eprintln("audio: System not initialized")
+		return core.AUDIO_SOURCE_NONE
+	}
+	pcm, frames, ok := copy_samples(samples, channels, sample_rate)
+	if !ok do return core.AUDIO_SOURCE_NONE
+
+	source := new(Loaded_Source, state.allocator)
+	source.type = .Static
+	set_static_pcm(source, pcm, frames, channels, sample_rate)
+	append(&state.sources, source)
+	return core.Audio_Source(len(state.sources))
+}
+
+@(private = "file")
+ma_reload_audio_from_samples :: proc(
+	source: core.Audio_Source,
+	samples: []f32,
+	channels: int,
+	sample_rate: int,
+) -> bool {
+	if state == nil || source == core.AUDIO_SOURCE_NONE do return false
+	idx := int(source) - 1
+	if idx < 0 || idx >= len(state.sources) do return false
+	src := state.sources[idx]
+	if src == nil || src.type != .Static do return false
+
+	pcm, frames, ok := copy_samples(samples, channels, sample_rate)
+	if !ok do return false
+	// Playing instances read from the PCM buffer we are about to free.
+	release_source_instances(source)
+	delete(src.data, state.allocator)
+	set_static_pcm(src, pcm, frames, channels, sample_rate)
+	return true
+}
+
+// Copy interleaved f32 samples into a PCM buffer owned by state.allocator.
+@(private = "file")
+copy_samples :: proc(
+	samples: []f32,
+	channels: int,
+	sample_rate: int,
+) -> (
+	pcm: []u8,
+	frames: u64,
+	ok: bool,
+) {
+	if channels < 1 || channels > 2 || sample_rate <= 0 {
+		fmt.eprintfln("audio: Unsupported samples: %d channels at %d Hz", channels, sample_rate)
+		return
+	}
+	frames = u64(len(samples) / channels)
+	if frames == 0 {
+		fmt.eprintln("audio: Cannot load from empty samples")
+		return
+	}
+	pcm = make([]u8, int(frames) * channels * size_of(f32), state.allocator)
+	copy(pcm, slice.to_bytes(samples[:int(frames) * channels]))
+	return pcm, frames, true
+}
+
+@(private = "file")
+set_static_pcm :: proc(
+	src: ^Loaded_Source,
+	pcm: []u8,
+	frames: u64,
+	channels: int,
+	sample_rate: int,
+) {
+	src.data = pcm
+	src.format = .f32
+	src.channels = u32(channels)
+	src.sample_rate = u32(sample_rate)
+	src.frame_count = frames
+	src.duration = f32(frames) / f32(sample_rate)
+}
+
 // Synchronously stop and free every instance playing `source`. Needed before
 // freeing the source's memory: the audio thread reads it directly, so marking
 // instances finished is not enough (that cleanup waits for the next update).
@@ -614,6 +735,8 @@ ma_play_audio :: proc(
 			raw_data(src.data),
 			nil,
 		)
+		// The sound resamples from the source's rate to the engine's.
+		buffer_config.sampleRate = src.sample_rate
 
 		result = miniaudio.audio_buffer_init(&buffer_config, &inst.buffer)
 		if result != .SUCCESS {
@@ -979,7 +1102,7 @@ ma_create_audio_bus :: proc(name: string) -> core.Audio_Bus {
 
 	result := miniaudio.sound_group_init(
 		&state.engine,
-		{},
+		{.NO_PITCH},
 		&state.main_sound_group,
 		&bus.sound_group,
 	)

@@ -10,11 +10,15 @@ import core "../../core"
 backend :: proc() -> core.Audio_Backend {
 	return core.Audio_Backend {
 		init = wa_init,
+		init_offline = wa_init_offline,
+		render = wa_render,
 		shutdown = wa_shutdown,
 		update = wa_update,
 		load = wa_load_audio,
 		load_from_bytes = wa_load_audio_from_bytes,
 		reload_from_bytes = wa_reload_audio_from_bytes,
+		load_from_samples = wa_load_audio_from_samples,
+		reload_from_samples = wa_reload_audio_from_samples,
 		destroy = wa_destroy_audio,
 		get_duration = wa_get_audio_duration,
 		play = wa_play_audio,
@@ -53,6 +57,8 @@ foreign audio_js {
 	_js_audio_init :: proc() -> u32 ---
 	_js_audio_shutdown :: proc() ---
 	_js_load_audio :: proc(data: [^]u8, len: int, is_stream: bool) -> u32 ---
+	_js_load_audio_samples :: proc(samples: [^]f32, frames: int, channels: int, sample_rate: int) -> u32 ---
+	_js_reload_audio_samples :: proc(source: u32, samples: [^]f32, frames: int, channels: int, sample_rate: int) -> bool ---
 	_js_destroy_audio :: proc(source: u32) ---
 	_js_get_audio_duration :: proc(source: u32) -> f32 ---
 	_js_play_audio :: proc(source: u32, bus: u32, volume: f32, pan: f32, pitch: f32, loop: bool, delay: f32, is_spatial: bool, pos_x: f32, pos_y: f32, min_distance: f32, max_distance: f32, has_callback: bool) -> u32 ---
@@ -192,6 +198,60 @@ wa_reload_audio_from_bytes :: proc(source: core.Audio_Source, data: []u8) -> boo
 	_ = source
 	_ = data
 	return false
+}
+
+// The browser always has an output device; headless runs are desktop only.
+@(private = "file")
+wa_init_offline :: proc(allocator: Maybe(runtime.Allocator), sample_rate: int) -> bool {
+	_ = allocator
+	_ = sample_rate
+	return false
+}
+
+@(private = "file")
+wa_render :: proc(out: []f32) {
+	for &sample in out {
+		sample = 0
+	}
+}
+
+// An AudioBuffer filled from the samples: synchronous, unlike decoding, so
+// the source plays the moment it is loaded.
+@(private = "file")
+wa_load_audio_from_samples :: proc(
+	samples: []f32,
+	channels: int,
+	sample_rate: int,
+) -> core.Audio_Source {
+	if state == nil || !state.initialized {
+		fmt.eprintln("audio: System not initialized")
+		return core.AUDIO_SOURCE_NONE
+	}
+	if channels < 1 || channels > 2 || sample_rate <= 0 || len(samples) < channels {
+		fmt.eprintln("audio: Unsupported or empty samples")
+		return core.AUDIO_SOURCE_NONE
+	}
+	return core.Audio_Source(
+		_js_load_audio_samples(raw_data(samples), len(samples) / channels, channels, sample_rate),
+	)
+}
+
+@(private = "file")
+wa_reload_audio_from_samples :: proc(
+	source: core.Audio_Source,
+	samples: []f32,
+	channels: int,
+	sample_rate: int,
+) -> bool {
+	if state == nil || !state.initialized || source == core.AUDIO_SOURCE_NONE do return false
+	if channels < 1 || channels > 2 || sample_rate <= 0 || len(samples) < channels do return false
+	return _js_reload_audio_samples(
+		u32(source),
+		raw_data(samples),
+		len(samples) / channels,
+		channels,
+		sample_rate,
+	)
 }
 
 wa_load_audio_from_bytes :: proc(data: []u8, type: core.Audio_Source_Type) -> core.Audio_Source {

@@ -196,13 +196,14 @@ W2D_HEADLESS=1 W2D_SCRIPT=smoke.txt ./mygame
 
 | Variable | Effect |
 | --- | --- |
-| `W2D_HEADLESS=1` | No window, as `init_headless`; audio is muted |
+| `W2D_HEADLESS=1` | No window, as `init_headless`; audio is mixed one frame at a time, not played |
 | `W2D_SCALE=2` | Headless only: simulated HiDPI scale |
 | `W2D_SCRIPT=path` | Play a script (works windowed too) |
 | `W2D_SCRIPT_ONLY=1` | With `W2D_SCRIPT`: ignore keyboard and mouse input from the window |
 | `W2D_FRAMES=n` | Quit after `n` frames |
 | `W2D_SCREENSHOT=path` | With `W2D_FRAMES`: save the last frame |
 | `W2D_RECORD=path` | Write the input the game receives as a script (below) |
+| `W2D_AUDIO_CAPTURE=path` | Headless only: save everything the game plays as a WAV, one frame of audio per frame (see Audio - Capture) |
 
 A script has one command per line; `#` starts a comment; frames count from
 0, and are the numbers `get_frame_count` returns. Input is applied before that frame's frame proc runs, a screenshot is
@@ -694,6 +695,12 @@ shutdown_audio :: proc()
 // (desktop only) for unregistered paths.
 load_audio :: proc(path: string, type: Audio_Source_Type = .Static) -> Audio_Source
 load_audio_from_bytes :: proc(data: []u8, type: Audio_Source_Type = .Static) -> Audio_Source
+// PCM a game makes itself: `channels` (1 or 2) interleaved f32 samples per
+// frame, -1..1, at `sample_rate` Hz. Copied; plays at once on every platform
+// (no decoding). Reloading keeps the handle and stops what was playing.
+load_audio_from_samples :: proc(samples: []f32, channels := 1, sample_rate := AUDIO_CAPTURE_SAMPLE_RATE) -> Audio_Source
+reload_audio_from_samples :: proc(source: Audio_Source, samples: []f32, channels := 1, sample_rate := AUDIO_CAPTURE_SAMPLE_RATE) -> bool
+encode_wav :: proc(samples: []f32, channels: int, sample_rate: int, allocator := context.allocator) -> []u8 // 16-bit PCM
 destroy_audio :: proc(source: Audio_Source)
 get_audio_duration :: proc(source: Audio_Source) -> f32
 ```
@@ -745,4 +752,24 @@ is_audio_bus_muted :: proc(bus: Audio_Bus) -> bool
 ```odin
 set_audio_listener_position :: proc(position: Vec2)
 get_audio_listener_position :: proc() -> Vec2
+```
+
+## Audio - Capture
+
+A headless run (`init_headless` or `W2D_HEADLESS`) has no output device.
+`init_audio` mixes with none: after each frame proc the engine mixes that
+frame's audio (800 stereo samples at 48 kHz and 1/60 s), so a sound played
+during frame N starts at the start of frame N's audio, one sample late (the
+resampler holds one). Capture keeps the mix, as the player would hear it,
+for a test to check; `W2D_AUDIO_CAPTURE=out.wav` saves a whole run.
+
+```odin
+AUDIO_CAPTURE_SAMPLE_RATE :: 48000
+AUDIO_CAPTURE_CHANNELS :: 2 // interleaved left, right
+begin_audio_capture :: proc() -> bool // headless only; starts over
+end_audio_capture :: proc()
+get_audio_capture :: proc() -> []f32 // all of it so far
+get_audio_capture_frames :: proc(first: int, count: int = 1) -> []f32 // by get_frame_count
+save_audio_capture :: proc(path: string) -> bool // 16-bit stereo WAV; desktop only
+audio_rms :: proc(samples: []f32) -> f32 // loudness: 0 is silence
 ```

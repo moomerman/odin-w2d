@@ -65,11 +65,24 @@ default_audio_play_params :: proc() -> Audio_Play_Params {
 	}
 }
 
+// The mix an offline backend renders: interleaved stereo.
+AUDIO_MIX_CHANNELS :: 2
+
 // Audio_Backend abstracts over different audio implementations.
 // Desktop uses miniaudio, web uses Web Audio API.
 Audio_Backend :: struct {
 	// Initialize the audio system. Returns true on success.
 	init:                  proc(allocator: Maybe(runtime.Allocator)) -> bool,
+
+	// Initialize with no output device: nothing is heard, and the mix
+	// advances only when render is called. For headless runs, so a test can
+	// read exactly what would have been played. Returns false where this is
+	// not supported (web).
+	init_offline:          proc(allocator: Maybe(runtime.Allocator), sample_rate: int) -> bool,
+
+	// Offline only: mix the next len(out)/AUDIO_MIX_CHANNELS frames into
+	// `out` (interleaved stereo f32), advancing every playing instance.
+	render:                proc(out: []f32),
 
 	// Shut down the audio system and release all resources.
 	shutdown:              proc(),
@@ -88,6 +101,19 @@ Audio_Backend :: struct {
 	// keeping the previous audio — when the source is unknown, streaming,
 	// or decoding fails.
 	reload_from_bytes:     proc(source: Audio_Source, data: []u8) -> bool,
+
+	// Load audio from PCM samples: `frames` frames of `channels` interleaved
+	// f32 samples (-1..1) at `sample_rate` Hz, copied. Ready to play at once
+	// (no decoding). Returns AUDIO_SOURCE_NONE on failure.
+	load_from_samples:     proc(samples: []f32, channels: int, sample_rate: int) -> Audio_Source,
+
+	// Replace a static source's audio with PCM samples, as reload_from_bytes.
+	reload_from_samples:   proc(
+		source: Audio_Source,
+		samples: []f32,
+		channels: int,
+		sample_rate: int,
+	) -> bool,
 
 	// Destroy a loaded audio source and free its resources.
 	destroy:               proc(source: Audio_Source),

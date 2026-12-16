@@ -44,11 +44,11 @@ odin run tools/build_web -- examples/hello --serve # Web + dev server
 - **Camera, render textures, scissor and blend modes** — alpha, additive and multiply
 - **Text** — TTF font loading via fontstash, measurement, font metrics, outlined text, default embedded font
 - **Input** — keyboard (went down/up/held), mouse (position, delta, buttons, scroll), gamepads (desktop and web), system and custom cursors, and `inject_*` for synthetic input
-- **Audio** — load/play/pause/stop, volume/pan/pitch, buses, spatial audio, looping
+- **Audio** — load/play/pause/stop, volume/pan/pitch, buses, spatial audio, looping, sounds made in code (`load_audio_from_samples`), and headless capture for tests
 - **Shaders** — custom WGSL shaders (full or fragment-only) with automatic uniform parsing and hot-swapping
 - **Assets** — compile-time embedded registry; dev builds read from disk and hot-reload textures, shaders, audio and raw data files
 - **Readback** — `read_pixels`, `save_screenshot`, `save_render_texture`
-- **Headless and automation** — `init_headless` for tests; `W2D_HEADLESS`, `W2D_SCRIPT`, `W2D_RECORD` and `W2D_SCREENSHOT` drive any game with no window and no code changes (see `API.md`)
+- **Headless and automation** — `init_headless` for tests; `W2D_HEADLESS`, `W2D_SCRIPT`, `W2D_RECORD`, `W2D_SCREENSHOT` and `W2D_AUDIO_CAPTURE` drive any game with no window and no code changes (see `API.md`)
 - **Cross-platform** — desktop (SDL3/native Cocoa + wgpu) and web (JS canvas + wgpu + Web Audio)
 - **Stats** — built-in FPS, frame time, draw calls, quad count overlay via `draw_stats()`
 
@@ -125,6 +125,7 @@ init_audio() -> bool
 shutdown_audio()
 load_audio(path, type?) -> Audio_Source
 load_audio_from_bytes(data, type?) -> Audio_Source
+load_audio_from_samples(samples, channels?, sample_rate?) -> Audio_Source
 play_audio(source, params?) -> Audio_Instance
 stop_audio(instance) / pause_audio(instance) / resume_audio(instance)
 set_audio_volume/pan/pitch/looping/position(instance, value)

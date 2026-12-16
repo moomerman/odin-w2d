@@ -142,6 +142,24 @@ const engineAudio = {
     }
   },
 
+  // An AudioBuffer from `frames` frames of interleaved f32 samples in WASM
+  // memory.
+  bufferFromSamples: function (memory, ptr, frames, channels, sampleRate) {
+    if (!memory) {
+      console.error("audio.js: WASM memory not available")
+      return null
+    }
+    if (!this.initialized) this.init_audio()
+    if (!this.audioContext || frames <= 0) return null
+    const samples = new Float32Array(memory.buffer, ptr, frames * channels)
+    const buffer = this.audioContext.createBuffer(channels, frames, sampleRate)
+    for (let c = 0; c < channels; c++) {
+      const out = buffer.getChannelData(c)
+      for (let i = 0; i < frames; i++) out[i] = samples[i * channels + c]
+    }
+    return buffer
+  },
+
   destroyAudio: function (sourceHandle) {
     this.sources.delete(sourceHandle)
   },
@@ -716,6 +734,39 @@ window.engineAudio = engineAudio
           })
 
         return handle
+      },
+      _js_load_audio_samples: (ptr, frames, channels, sampleRate) => {
+        const buffer = engineAudio.bufferFromSamples(
+          wasmMemory,
+          ptr,
+          frames,
+          channels,
+          sampleRate,
+        )
+        if (!buffer) return 0
+        const handle = engineAudio.nextSourceHandle++
+        engineAudio.sources.set(handle, { buffer, duration: buffer.duration })
+        return handle
+      },
+      _js_reload_audio_samples: (handle, ptr, frames, channels, sampleRate) => {
+        if (!engineAudio.sources.has(handle)) return false
+        const buffer = engineAudio.bufferFromSamples(
+          wasmMemory,
+          ptr,
+          frames,
+          channels,
+          sampleRate,
+        )
+        if (!buffer) return false
+        // Like the desktop backend: instances of the old audio stop.
+        for (const [instanceHandle, instance] of engineAudio.instances) {
+          if (instance.sourceHandle === handle) {
+            engineAudio.stopInstance(instance)
+            engineAudio.instances.delete(instanceHandle)
+          }
+        }
+        engineAudio.sources.set(handle, { buffer, duration: buffer.duration })
+        return true
       },
       _js_destroy_audio: (source) => {
         engineAudio.destroyAudio(source)
