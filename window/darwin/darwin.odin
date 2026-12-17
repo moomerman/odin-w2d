@@ -68,6 +68,8 @@ backend :: proc() -> core.Window_Backend {
 		set_system_cursor = native_set_system_cursor,
 		set_custom_cursor = native_set_custom_cursor,
 		set_window_mode = native_set_window_mode,
+		get_clipboard = native_get_clipboard,
+		set_clipboard = native_set_clipboard,
 	}
 }
 

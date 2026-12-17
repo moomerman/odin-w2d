@@ -1,6 +1,7 @@
 #+build js
 package window_js
 
+import "base:runtime"
 import "core:encoding/base64"
 import "core:fmt"
 import "core:sys/wasm/js"
@@ -29,6 +30,8 @@ backend :: proc() -> core.Window_Backend {
 		set_system_cursor = js_set_system_cursor,
 		set_custom_cursor = js_set_custom_cursor,
 		set_window_mode = js_set_window_mode,
+		get_clipboard = js_get_clipboard,
+		set_clipboard = js_set_clipboard,
 	}
 }
 
@@ -434,4 +437,28 @@ js_set_window_mode :: proc(mode: core.Window_Mode) {
 	case .Windowed, .Windowed_Fixed:
 		js.evaluate(`if(document.fullscreenElement)document.exitFullscreen();`)
 	}
+}
+
+// The clipboard (clipboard_js.js): the text of the last paste, and copies
+// to navigator.clipboard.
+foreign import w2d_clipboard "w2d_clipboard"
+
+@(default_calling_convention = "contextless")
+foreign w2d_clipboard {
+	_js_clipboard_length :: proc() -> int ---
+	_js_clipboard_read :: proc(ptr: [^]u8, len: int) -> int ---
+	_js_clipboard_write :: proc(ptr: [^]u8, len: int) ---
+}
+
+@(private = "file")
+js_get_clipboard :: proc(allocator: runtime.Allocator) -> string {
+	n := _js_clipboard_length()
+	if n <= 0 {return ""}
+	buf := make([]u8, n, allocator)
+	return string(buf[:_js_clipboard_read(raw_data(buf), n)])
+}
+
+@(private = "file")
+js_set_clipboard :: proc(text: string) {
+	_js_clipboard_write(raw_data(text), len(text))
 }

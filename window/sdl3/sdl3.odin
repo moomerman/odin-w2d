@@ -3,7 +3,9 @@
 
 package window_sdl3
 
+import "base:runtime"
 import "core:fmt"
+import "core:strings"
 
 import SDL "vendor:sdl3"
 import "vendor:wgpu"
@@ -40,6 +42,8 @@ backend :: proc() -> core.Window_Backend {
 		set_system_cursor = sdl3_set_system_cursor,
 		set_custom_cursor = sdl3_set_custom_cursor,
 		set_window_mode = sdl3_set_window_mode,
+		get_clipboard = sdl3_get_clipboard,
+		set_clipboard = sdl3_set_clipboard,
 	}
 }
 
@@ -278,4 +282,17 @@ sdl3_set_window_mode :: proc(mode: core.Window_Mode) {
 			SDL.SetWindowSize(sdl3_window, bounds.w, bounds.h)
 		}
 	}
+}
+
+@(private = "file")
+sdl3_get_clipboard :: proc(allocator: runtime.Allocator) -> string {
+	if !SDL.HasClipboardText() {return ""}
+	text := SDL.GetClipboardText()
+	defer SDL.free(rawptr(text))
+	return strings.clone_from_cstring(cstring(text), allocator)
+}
+
+@(private = "file")
+sdl3_set_clipboard :: proc(text: string) {
+	SDL.SetClipboardText(strings.clone_to_cstring(text, context.temp_allocator))
 }

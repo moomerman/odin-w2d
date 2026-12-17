@@ -237,6 +237,27 @@ get_text_input :: proc() -> string {
 	return string(input.text[:])
 }
 
+//-----------//
+// CLIPBOARD //
+//-----------//
+
+// The system clipboard's text, "" if it holds none (allocated with
+// `allocator`). On the web it is the text of the user's last paste
+// (Ctrl/Cmd+V or the browser's Paste), available the frame the paste's
+// keys arrive: browsers give a page the clipboard no other way. Headless,
+// the clipboard is the program's own.
+get_clipboard_text :: proc(allocator := context.temp_allocator) -> string {
+	if ctx.window.get_clipboard == nil {return ""}
+	return ctx.window.get_clipboard(allocator)
+}
+
+// Put `text` on the system clipboard. On the web this needs a secure
+// context (https or localhost); the page keeps the text either way, so
+// get_clipboard_text returns it until the next paste.
+set_clipboard_text :: proc(text: string) {
+	if ctx.window.set_clipboard != nil {ctx.window.set_clipboard(text)}
+}
+
 //---------//
 // GAMEPAD //
 //---------//

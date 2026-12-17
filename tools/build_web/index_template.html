@@ -21,6 +21,7 @@
         <script type="text/javascript" src="wgpu.js"></script>
         <script type="text/javascript" src="audio_webaudio.js"></script>
         <script type="text/javascript" src="gamepad_js.js"></script>
+        <script type="text/javascript" src="clipboard_js.js"></script>
         <script type="text/javascript">
             const mem = new WebAssembly.Memory({
                 initial: 2000,
@@ -42,13 +43,20 @@
                 window.setGamepadWasmMemory(mem)
             }
 
-            // Merge audio and gamepad JS imports alongside wgpu imports
+            if (window.setClipboardWasmMemory) {
+                window.setClipboardWasmMemory(mem)
+            }
+
+            // Merge audio, gamepad and clipboard JS imports alongside wgpu imports
             const extraImports = { wgpu: wgpuInterface.getInterface() }
             if (window.audioJsImports) {
                 Object.assign(extraImports, window.audioJsImports)
             }
             if (window.gamepadJsImports) {
                 Object.assign(extraImports, window.gamepadJsImports)
+            }
+            if (window.clipboardJsImports) {
+                Object.assign(extraImports, window.clipboardJsImports)
             }
 
             odin.runWasm(

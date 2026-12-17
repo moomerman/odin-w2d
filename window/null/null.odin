@@ -12,6 +12,9 @@
 
 package window_null
 
+import "base:runtime"
+import "core:strings"
+
 import core "../../core"
 
 @(private = "file")
@@ -21,6 +24,7 @@ state: struct {
 	scale:     f32,
 	on_resize: proc(),
 	events:    [dynamic]core.Event,
+	clipboard: string, // stands in for the system's
 }
 
 // Returns a Window_Backend vtable for a window that does not exist.
@@ -38,6 +42,8 @@ backend :: proc(scale: f32 = 1) -> core.Window_Backend {
 		set_system_cursor = null_set_system_cursor,
 		set_custom_cursor = null_set_custom_cursor,
 		set_window_mode = null_set_window_mode,
+		get_clipboard = null_get_clipboard,
+		set_clipboard = null_set_clipboard,
 	}
 }
 
@@ -70,6 +76,7 @@ null_init :: proc(width, height: int, _: string, on_resize: proc()) {
 @(private = "file")
 null_shutdown :: proc() {
 	delete(state.events)
+	delete(state.clipboard)
 	state = {}
 }
 
@@ -113,3 +120,16 @@ null_set_custom_cursor :: proc(_: []u8, _, _, _, _: int) {}
 
 @(private = "file")
 null_set_window_mode :: proc(_: core.Window_Mode) {}
+
+// A clipboard of its own, so code that copies and pastes can be tested
+// with no window.
+@(private = "file")
+null_get_clipboard :: proc(allocator: runtime.Allocator) -> string {
+	return strings.clone(state.clipboard, allocator)
+}
+
+@(private = "file")
+null_set_clipboard :: proc(text: string) {
+	delete(state.clipboard)
+	state.clipboard = strings.clone(text)
+}
