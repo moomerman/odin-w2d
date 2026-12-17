@@ -289,18 +289,19 @@ native_poll_events :: proc() -> bool {
 			append(&events, core.Event(core.Mouse_Move_Event{pos = pos, delta = delta}))
 		}
 
-		// Forward non-key events to application for default handling.
-		// For key events, only forward if Cmd/Ctrl is held (for Cmd+Q etc).
-		// Otherwise regular key presses cause system beeps.
+		// Forward non-key events to the application for default handling.
+		// Key events go nowhere else (the engine has them), but a Cmd chord
+		// is offered to the menu bar for Cmd+Q: sending a key event on to
+		// the application makes macOS beep at every chord no menu item
+		// takes (Ctrl+A, Cmd+S in a game), as nothing in the window
+		// handles keys.
 		is_key_event := event_type == .KeyDown || event_type == .KeyUp
-		if is_key_event {
-			mods := event->modifierFlags()
-			has_cmd_or_ctrl := mods & {.Command, .Control} != {}
-			if has_cmd_or_ctrl {
-				app->sendEvent(event)
-			}
-		} else {
+		if !is_key_event {
 			app->sendEvent(event)
+		} else if event_type == .KeyDown && .Command in event->modifierFlags() {
+			if menu := app->mainMenu(); menu != nil {
+				menu->performKeyEquivalent(event)
+			}
 		}
 	}
 
