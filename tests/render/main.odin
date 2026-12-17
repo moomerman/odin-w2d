@@ -62,6 +62,7 @@ tests := []Test {
 	{name = "text_pixel_aligned", run = test_text_pixel_aligned},
 	{name = "input_injection", run = test_input_injection},
 	{name = "text_input", run = test_text_input},
+	{name = "clipboard", run = test_clipboard},
 	{name = "scroll_units", run = test_scroll_units},
 	{name = "resize", run = test_resize, between = between_resize},
 	{name = "sampling_linear_filter", run = test_sampling_linear_filter},
@@ -784,6 +785,16 @@ test_text_input :: proc(step: int) -> bool {
 		return true
 	}
 	return false
+}
+
+// The clipboard: headless, the program's own, holding any text.
+test_clipboard :: proc(_: int) -> bool {
+	expect(w.get_clipboard_text() == "", "the clipboard starts empty")
+	w.set_clipboard_text("local x = 1\n-- é €")
+	expect(w.get_clipboard_text() == "local x = 1\n-- é €", "what is set is got back")
+	w.set_clipboard_text("")
+	expect(w.get_clipboard_text() == "", "and it can be emptied")
+	return true
 }
 
 // Resizing between frames: screen size, framebuffer and projection follow.

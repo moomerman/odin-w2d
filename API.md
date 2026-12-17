@@ -636,6 +636,19 @@ shortcuts and produce no text. On desktop (SDL3), macOS and the web.
 get_text_input :: proc() -> string // UTF-8, usually empty; valid until the next frame
 ```
 
+## Input - Clipboard
+
+The system clipboard's text, for copy and paste. On the web, browsers only
+give a page the clipboard in a paste event, so `get_clipboard_text` returns
+the text of the user's last paste (it arrives with the Ctrl/Cmd+V keys), and
+`set_clipboard_text` needs https or localhost to reach the system clipboard.
+Headless, the clipboard is the program's own.
+
+```odin
+get_clipboard_text :: proc(allocator := context.temp_allocator) -> string // "" if none
+set_clipboard_text :: proc(text: string)
+```
+
 ## Input - Gamepad
 
 Opt-in: call `init_gamepad()` once before `run()`. Up to `MAX_GAMEPADS` (4)

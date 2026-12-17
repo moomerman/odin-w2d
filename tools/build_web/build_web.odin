@@ -130,6 +130,13 @@ main :: proc() {
 		fmt.printfln("Copied gamepad_js.js")
 	}
 
+	// Copy clipboard_js.js
+	clipboard_js_path := path_join({project_root, "window", "js", "clipboard_js.js"})
+	if os.exists(clipboard_js_path) {
+		os.copy_file(path_join({bin_web_dir, "clipboard_js.js"}), clipboard_js_path)
+		fmt.printfln("Copied clipboard_js.js")
+	}
+
 	// Build the wasm.
 	INITIAL_MEMORY_PAGES :: 2000
 	MAX_MEMORY_PAGES :: 65536

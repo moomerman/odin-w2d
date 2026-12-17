@@ -1,5 +1,7 @@
 package core
 
+import "base:runtime"
+
 Window_Mode :: enum {
 	Windowed, // Resizable window with title bar
 	Windowed_Fixed, // Non-resizable window with title bar
@@ -42,4 +44,9 @@ Window_Backend :: struct {
 
 	// Window mode control.
 	set_window_mode:      proc(mode: Window_Mode),
+
+	// The system clipboard's text ("" if it holds none), allocated with
+	// `allocator`, and setting it.
+	get_clipboard:        proc(allocator: runtime.Allocator) -> string,
+	set_clipboard:        proc(text: string),
 }
