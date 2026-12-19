@@ -8,7 +8,7 @@ package engine
 platform_run :: proc() {
 	for {
 		// On macOS the Metal backend creates autoreleased ObjC objects each
-		// frame (via wgpu's Metal backend and SDL3).  Without draining the
+		// frame (via wgpu's Metal backend and GLFW).  Without draining the
 		// pool they accumulate and leak.
 		pool := _autorelease_pool_begin()
 		defer _autorelease_pool_end(pool)

@@ -1,0 +1,6 @@
+# Our own SDL_GameControllerDB lines, loaded after Odin's copy of the
+# database so they win. Make one with: odin run tools/glfw_joysticks
+
+# 8BitDo M30 2.4G (USB receiver, which says it's an Xbox 360 pad). Its
+# d-pad and R button are axes.
+030000005e0400008e02000014010000,8BitDo M30 2.4G,a:b0,b:b1,x:b2,y:b3,leftshoulder:b4,rightshoulder:+a2,back:b9,start:b8,dpup:+a1,dpdown:-a1,dpleft:-a0,dpright:+a0,platform:Mac OS X,

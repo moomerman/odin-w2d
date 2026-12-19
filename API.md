@@ -630,7 +630,7 @@ key_pressed :: proc(key: Key) -> bool // went down, or the OS repeated it while 
 The characters typed this frame, after the keyboard layout, Shift, AltGr and
 dead keys: what a text field inserts. Control keys (Backspace, Return, Tab,
 arrows) are not text; read them with `key_pressed`. Ctrl and Cmd chords are
-shortcuts and produce no text. On desktop (SDL3), macOS and the web.
+shortcuts and produce no text. On desktop and the web. There is no IME composition on desktop (GLFW delivers only committed characters).
 
 ```odin
 get_text_input :: proc() -> string // UTF-8, usually empty; valid until the next frame

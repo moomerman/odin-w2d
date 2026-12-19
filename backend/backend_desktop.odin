@@ -1,19 +1,21 @@
-#+build !darwin
 #+build !js
-// Non-macOS desktop backend wiring — uses SDL3 for windowing.
+// Desktop backend wiring (macOS, Windows, Linux): GLFW for the window and
+// gamepads, wgpu for rendering, miniaudio for audio. Odin's vendor:glfw
+// links GLFW statically on macOS and Windows, so nothing needs installing
+// there; Linux links the system libglfw (3.4 or later).
 
 package backend
 
 import "../audio/miniaudio"
-import gamepad_sdl3 "../gamepad/sdl3"
+import gamepad_glfw "../gamepad/glfw"
 import "../render/wgpu"
-import "../window/sdl3"
+import window_glfw "../window/glfw"
 
 default :: proc() -> Backends {
 	return Backends {
-		window = sdl3.backend(),
+		window = window_glfw.backend(),
 		renderer = wgpu.backend(),
 		audio = miniaudio.backend(),
-		gamepad = gamepad_sdl3.backend(),
+		gamepad = gamepad_glfw.backend(),
 	}
 }
