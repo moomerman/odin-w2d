@@ -124,22 +124,25 @@ glfw_init :: proc(width, height: int, title: string, resize_cb: proc()) {
 		have_mouse_pos = true
 		append(&events, core.Event(core.Mouse_Move_Event{pos = pos, delta = delta}))
 	})
-	glfw.SetScrollCallback(window, proc "c" (_: glfw.WindowHandle, dx, dy: f64) {
-		context = odin_ctx
-		// GLFW already reports steps: on macOS it divides trackpad points
-		// by ten, as core.scroll_steps_from_points does.
-		x, y := glfw.GetCursorPos(window)
-		append(
-			&events,
-			core.Event(
-				core.Mouse_Scroll_Event {
-					delta = {f32(dx), f32(dy)},
-					pos = {f32(x), f32(y)},
-					momentum = scroll_is_momentum(),
-				},
-			),
-		)
-	})
+	glfw.SetScrollCallback(
+		window,
+		proc "c" (_: glfw.WindowHandle, dx, dy: f64) {
+			context = odin_ctx
+			// GLFW already reports steps: on macOS it divides trackpad points
+			// by ten, as core.scroll_steps_from_points does.
+			x, y := glfw.GetCursorPos(window)
+			append(
+				&events,
+				core.Event(
+					core.Mouse_Scroll_Event {
+						delta = {f32(dx), f32(dy)},
+						pos = {f32(x), f32(y)},
+						momentum = scroll_is_momentum(),
+					},
+				),
+			)
+		},
+	)
 
 	momentum_init()
 

@@ -152,7 +152,10 @@ wait_for_input :: proc(jid: c.int, rest: Snapshot, kind: Kind) -> (string, bool)
 		for h, i in glfw.GetJoystickHats(jid) {
 			if i < len(rest.hats) && h != rest.hats[i] && h != glfw.HAT_CENTERED {
 				// Only one direction at a time counts.
-				if h == glfw.HAT_UP || h == glfw.HAT_RIGHT || h == glfw.HAT_DOWN || h == glfw.HAT_LEFT {
+				if h == glfw.HAT_UP ||
+				   h == glfw.HAT_RIGHT ||
+				   h == glfw.HAT_DOWN ||
+				   h == glfw.HAT_LEFT {
 					return fmt.aprintf("h%d.%d", i, h), true
 				}
 			}

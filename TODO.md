@@ -36,11 +36,10 @@ dev consoles, and the `ui` package's text fields.
 - Rune stream à la raylib `GetCharPressed()` / Love2D `love.textinput`:
   `get_char_pressed :: proc() -> rune` (0 when queue empty), or a
   `get_typed_text :: proc() -> string` per-frame buffer.
-- Backends: SDL3 `SDL_EVENT_TEXT_INPUT` (+ `SDL_StartTextInput`), Cocoa
-  `insertText:`, web `keypress`/`beforeinput` on the canvas. Scripts
+- Backends: GLFW's char callback, web `keypress`/`beforeinput` on the canvas. Scripts
   (`W2D_SCRIPT` / `W2D_RECORD`) would need a `text` command.
 - Clipboard: `get_clipboard_text() -> string`, `set_clipboard_text(text)`.
-  SDL3 has it natively; web is async (`navigator.clipboard`) so the getter may
+  GLFW has it natively; web is async (`navigator.clipboard`) so the getter may
   need to be best-effort/cached.
 
 ### Close handling for JS hosts and the window button
@@ -67,14 +66,12 @@ Add:
 - focus / minimized queries (auto-pause), and possibly a focus-change callback
 - window icon (lower priority; desktop only)
 - **Live-resize rendering on macOS**: dragging a window edge enters AppKit's
-  modal resize tracking loop, so `nextEventMatchingMask` in
-  `window/darwin/darwin.odin` blocks the frame loop and the compositor
-  stretches the last presented drawable (content squashes until release).
-  Fix: render a frame from inside `windowDidResize` (the delegate fires
-  throughout the drag; engine needs a "pump one frame" hook), or drive frames
-  from a timer scheduled in `NSEventTrackingRunLoopMode`. For gap-free polish,
-  set `CAMetalLayer.presentsWithTransaction = true` during live resize. The
-  SDL3 backend has the same issue with its own fix (event watch callbacks).
+  modal resize tracking loop, so `glfw.PollEvents` in `window/glfw` blocks
+  the frame loop and the compositor stretches the last presented drawable
+  (content squashes until release). Fix: render a frame from GLFW's
+  framebuffer-size or window-refresh callback (both fire throughout the
+  drag; the engine needs a "pump one frame" hook). For gap-free polish, set
+  `CAMetalLayer.presentsWithTransaction = true` during live resize.
 
 ## Medium priority — common conveniences
 
@@ -119,9 +116,16 @@ We ship a web target; mouse events alone won't cut it on mobile browsers.
 Touch events on the canvas mapped to a small API (`get_touch_count`,
 `get_touch_position(index)`), with single-touch optionally aliased to mouse.
 
+### Desktop gamepad rumble and IME
+
+GLFW, the desktop window and gamepad backend, has no rumble and no IME
+composition. Rumble could come back per OS beside it: XInput on Windows,
+the GameController framework (`GCController.haptics`) on macOS. IME would
+need GLFW's preedit API, if a release adds it, or native code per OS.
+
 ### Gamepad action mapping
 
-The raw gamepad API shipped (desktop via SDL3, web via the Gamepad API). An
+The raw gamepad API shipped (desktop via GLFW, web via the Gamepad API). An
 optional layer where one named action unions keyboard + gamepad buttons +
 analog stick behind a single `pressed(action)` (Usagi's nicest input idea)
 could be a separate file or an example.
@@ -142,7 +146,7 @@ users will miss `Fade()` immediately.
 
 ### Audio link weight
 
-`backend/backend_desktop.odin` and `backend_darwin.odin` import miniaudio
+`backend/backend_desktop.odin` imports miniaudio
 unconditionally, so every game links the audio stack even if it never calls
 `init_audio`. Odin forbids imports inside `when` blocks, so a
 `#config(W2D_NO_AUDIO, false)` switch on the import itself won't work; it
@@ -222,7 +226,7 @@ one plain-data struct with handles acquired in `init`.
 
 - v1: host platform + web (web is mostly `build_web` already; single binary
   falls out of the asset registry).
-- Full cross-platform matrix is real cross-compilation (native deps — SDL3,
+- Full cross-platform matrix is real cross-compilation (native deps — GLFW on Linux,
   wgpu-native, miniaudio — need per-target prebuilt libs). Prebuilt dep
   archives per target, fetched on first use, if demand appears.
 
@@ -280,7 +284,7 @@ Kept as one-liners so they aren't re-planned; details are in `API.md`.
 - Camera, render textures, rotation on draw calls, scissor rect
 - Transform stack, shape primitives (rounded rect, ellipse, polygon, polyline,
   Bézier, arc, gradients), per-vertex colour quads, `draw_triangle`
-- Gamepad input, desktop (SDL3) and web (Gamepad API)
+- Gamepad input, desktop (GLFW) and web (Gamepad API)
 - Blend modes (`Alpha`, `Additive`, `Multiply`), premultiplied alpha end to end
 - Per-texture filter and wrap modes
 - Sprite flipping via negative source width/height, documented and tested

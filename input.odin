@@ -264,9 +264,8 @@ set_clipboard_text :: proc(text: string) {
 
 // Initialize the gamepad subsystem. Opt-in (like init_audio) so games that
 // don't use a gamepad pay none of its startup cost. Call this once, before
-// `run()` — on macOS the underlying SDL gamepad init must happen before the
-// native window's event loop starts. Until it is called, the gamepad queries
-// below report no controllers and vibration is a no-op.
+// `run()`. Until it is called, the gamepad queries below report no
+// controllers and vibration is a no-op.
 init_gamepad :: proc() {
 	if input.gamepad_active {
 		return
@@ -345,7 +344,8 @@ get_gamepad_axis :: proc(gamepad: Gamepad_Index, axis: Gamepad_Axis) -> f32 {
 // Set the rumble motor intensities (0..1) for a controller. `left` drives the
 // low-frequency (heavy) motor, `right` the high-frequency (light) motor.
 // `duration` is in seconds; 0 means "until changed" (refresh by calling each
-// frame). No-op for empty or out-of-range slots, or backends without rumble.
+// frame). No-op for empty or out-of-range slots, or backends without rumble,
+// which today is every desktop (GLFW has none); the web has it.
 set_gamepad_vibration :: proc(gamepad: Gamepad_Index, left, right: f32, duration: f32 = 0) {
 	ctx.gamepad.set_vibration(gamepad, left, right, duration)
 }

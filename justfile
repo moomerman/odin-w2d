@@ -30,7 +30,7 @@ check-example:
     odin check examples/{{example}} {{vet_flags}} -vet-packages:main,game
 
 check:
-    odin check . -no-entry-point {{vet_flags}} -vet-packages:engine,core,backend,renderer_wgpu,window_darwin,window_sdl3,window_glfw,window_js,window_null,audio_miniaudio,audio_webaudio,gamepad_sdl3,gamepad_glfw,gamepad_js
+    odin check . -no-entry-point {{vet_flags}} -vet-packages:engine,core,backend,renderer_wgpu,window_glfw,window_js,window_null,audio_miniaudio,audio_webaudio,gamepad_glfw,gamepad_js
 
 check-ui:
     odin check ui -no-entry-point {{vet_flags}} -vet-packages:ui
@@ -39,6 +39,7 @@ check-tools:
     odin check tools/build_web {{vet_flags}} -vet-packages:build_web
     odin check tools/time_tracker -no-entry-point {{vet_flags}} -vet-packages:time_tracker
     odin check tools/tracking_allocator -no-entry-point {{vet_flags}} -vet-packages:tracking_allocator
+    odin check tools/glfw_joysticks {{vet_flags}} -vet-packages:glfw_joysticks
 
 check-tests:
     odin check tests/render {{vet_flags}} -vet-packages:main

@@ -49,7 +49,7 @@ odin run tools/build_web -- examples/hello --serve # Web + dev server
 - **Assets** — compile-time embedded registry; dev builds read from disk and hot-reload textures, shaders, audio and raw data files
 - **Readback** — `read_pixels`, `save_screenshot`, `save_render_texture`
 - **Headless and automation** — `init_headless` for tests; `W2D_HEADLESS`, `W2D_SCRIPT`, `W2D_RECORD`, `W2D_SCREENSHOT` and `W2D_AUDIO_CAPTURE` drive any game with no window and no code changes (see `API.md`)
-- **Cross-platform** — desktop (SDL3/native Cocoa + wgpu) and web (JS canvas + wgpu + Web Audio)
+- **Cross-platform** — desktop (GLFW + wgpu) and web (JS canvas + wgpu + Web Audio)
 - **Stats** — built-in FPS, frame time, draw calls, quad count overlay via `draw_stats()`
 
 ## API overview
@@ -174,22 +174,21 @@ destroy_shader(&shader)
 
 Backends are selected at compile time — your game code doesn't need to specify them:
 
-- **macOS** — GLFW window and gamepads (linked statically, nothing to install) + wgpu renderer + miniaudio. `-define:W2D_COCOA=true` builds the previous native Cocoa window with SDL3 gamepads, for comparison
-- **Desktop (other)** — SDL3 window + wgpu renderer + miniaudio
+- **Desktop** (macOS, Windows, Linux) — GLFW window and gamepads + wgpu renderer + miniaudio. GLFW is linked statically on macOS and Windows, so there is nothing to install; Linux needs the system libglfw, 3.4 or later (`libglfw3-dev` on Debian/Ubuntu: Ubuntu 24.04's is 3.3, too old)
 - **Web** — JS canvas + wgpu renderer + Web Audio
 - **Headless** — null window (offscreen target) + wgpu renderer, for tests and automation
 
-Gamepads go through GLFW on macOS (no rumble), SDL3 on other desktops, and the browser Gamepad API on web.
+Gamepads go through GLFW on desktop and the browser Gamepad API on web. GLFW maps controllers with SDL_GameControllerDB (Odin's copy, plus our own lines in `gamepad/glfw/mappings.txt`; `odin run tools/glfw_joysticks` makes one for a controller that maps wrongly). GLFW has no rumble, so `set_gamepad_vibration` does nothing on desktop.
 
 The library is structured as:
 
 ```
 engine (public API)  ->  core/ (shared types & interfaces)
                      ->  backend/ (platform wiring)
-                     ->  window/{glfw,sdl3,darwin,js,null}
+                     ->  window/{glfw,js,null}
                      ->  render/wgpu/
                      ->  audio/{miniaudio,webaudio}
-                     ->  gamepad/{glfw,sdl3,js}
+                     ->  gamepad/{glfw,js}
 ```
 
 ## Known issues

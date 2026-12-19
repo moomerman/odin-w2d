@@ -93,7 +93,9 @@ gamepad_init :: proc() {
 	if !glfw.UpdateGamepadMappings(strings.clone_to_cstring(MAPPINGS, context.temp_allocator)) {
 		fmt.eprintln("[w2d] glfw.UpdateGamepadMappings failed")
 	}
-	if !glfw.UpdateGamepadMappings(strings.clone_to_cstring(OWN_MAPPINGS, context.temp_allocator)) {
+	if !glfw.UpdateGamepadMappings(
+		strings.clone_to_cstring(OWN_MAPPINGS, context.temp_allocator),
+	) {
 		fmt.eprintln("[w2d] glfw.UpdateGamepadMappings failed for gamepad/glfw/mappings.txt")
 	}
 }
