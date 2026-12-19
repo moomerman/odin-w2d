@@ -38,6 +38,11 @@ names: [core.MAX_GAMEPADS]string
 @(private = "file")
 MAPPINGS :: #load(ODIN_ROOT + "vendor/sdl3/gamecontrollerdb.txt", string)
 
+// Mappings of our own, for controllers the database gets wrong, added after
+// it so they win. tools/glfw_joysticks makes these lines.
+@(private = "file")
+OWN_MAPPINGS :: #load("mappings.txt", string)
+
 // The database's name for this platform, as its platform: fields have it.
 @(private = "file")
 PLATFORM :: "Mac OS X" when ODIN_OS == .Darwin else "Windows" when ODIN_OS == .Windows else "Linux"
@@ -87,6 +92,9 @@ gamepad_init :: proc() {
 	_ = glfw.Init()
 	if !glfw.UpdateGamepadMappings(strings.clone_to_cstring(MAPPINGS, context.temp_allocator)) {
 		fmt.eprintln("[w2d] glfw.UpdateGamepadMappings failed")
+	}
+	if !glfw.UpdateGamepadMappings(strings.clone_to_cstring(OWN_MAPPINGS, context.temp_allocator)) {
+		fmt.eprintln("[w2d] glfw.UpdateGamepadMappings failed for gamepad/glfw/mappings.txt")
 	}
 }
 
@@ -177,13 +185,16 @@ borrow_mapping :: proc(jid: c.int) {
 	if len(guid) != 32 {return}
 	vendor_product := guid[8:20]
 	best: string
-	lines := MAPPINGS
+	lines := strings.concatenate({MAPPINGS, "\n", OWN_MAPPINGS}, context.temp_allocator)
 	for line in strings.split_lines_iterator(&lines) {
 		if len(line) < 33 || line[0] == '#' || line[32] != ',' {continue}
 		if !strings.contains(line, "platform:" + PLATFORM) {continue}
 		if line[8:20] != vendor_product {continue}
-		best = line
-		if line[:4] == guid[:4] {break}
+		// Later lines win, so our own mappings beat the database's; but
+		// a line on the same bus beats one on another.
+		if best == "" || line[:4] == guid[:4] || best[:4] != guid[:4] {
+			best = line
+		}
 	}
 	if best == "" {
 		fmt.eprintfln("[w2d] no gamepad mapping for %q (%s)", glfw.GetJoystickName(jid), guid)

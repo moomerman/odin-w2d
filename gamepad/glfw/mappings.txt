@@ -1,0 +1,2 @@
+# Our own SDL_GameControllerDB lines, loaded after Odin's copy of the
+# database so they win. Make one with: odin run tools/glfw_joysticks
