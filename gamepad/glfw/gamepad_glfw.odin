@@ -1,13 +1,20 @@
 #+build !js
 // GLFW gamepad backend for desktop platforms. GLFW reads joysticks itself
 // (IOKit on macOS, XInput/DirectInput on Windows, evdev on Linux) and maps
-// them with its built-in copy of SDL_GameControllerDB to the same
-// Xbox-style layout core.Gamepad_Button uses. GLFW has no rumble, so
-// set_vibration does nothing.
+// them with SDL_GameControllerDB to the same Xbox-style layout
+// core.Gamepad_Button uses. GLFW has no rumble, so set_vibration does
+// nothing.
+//
+// GLFW's built-in copy of the database is from 2021, and a mapping only
+// applies to the exact GUID, which carries the controller's firmware
+// version. So init loads the newer copy Odin ships with vendor:sdl3, and a
+// controller with no mapping borrows one for the same vendor and product
+// (see borrow_mapping), as SDL itself does.
 
 package gamepad_glfw
 
 import "core:c"
+import "core:fmt"
 import "core:strings"
 
 import "vendor:glfw"
@@ -26,6 +33,19 @@ slots := [core.MAX_GAMEPADS]c.int{-1, -1, -1, -1}
 // Name strings handed out in the last poll, valid until the next one.
 @(private = "file")
 names: [core.MAX_GAMEPADS]string
+
+// A newer SDL_GameControllerDB than GLFW's built-in one (zlib licence).
+@(private = "file")
+MAPPINGS :: #load(ODIN_ROOT + "vendor/sdl3/gamecontrollerdb.txt", string)
+
+// The database's name for this platform, as its platform: fields have it.
+@(private = "file")
+PLATFORM :: "Mac OS X" when ODIN_OS == .Darwin else "Windows" when ODIN_OS == .Windows else "Linux"
+
+// Joysticks already tried in borrow_mapping, so a controller no mapping
+// fits is looked up once, not every frame.
+@(private = "file")
+tried: [glfw.JOYSTICK_LAST + 1]bool
 
 @(private = "file")
 BUTTON_MAP := [core.Gamepad_Button]c.int {
@@ -65,6 +85,9 @@ gamepad_init :: proc() {
 	// Same init hints as window/glfw: see init_hints there.
 	glfw.InitHint(glfw.COCOA_CHDIR_RESOURCES, 0)
 	_ = glfw.Init()
+	if !glfw.UpdateGamepadMappings(strings.clone_to_cstring(MAPPINGS, context.temp_allocator)) {
+		fmt.eprintln("[w2d] glfw.UpdateGamepadMappings failed")
+	}
 }
 
 @(private = "file")
@@ -119,6 +142,14 @@ assign_slots :: proc() {
 		}
 	}
 	for jid in c.int(glfw.JOYSTICK_1) ..= c.int(glfw.JOYSTICK_LAST) {
+		if !glfw.JoystickPresent(jid) {
+			tried[jid] = false
+			continue
+		}
+		if !glfw.JoystickIsGamepad(jid) && !tried[jid] {
+			tried[jid] = true
+			borrow_mapping(jid)
+		}
 		if !glfw.JoystickIsGamepad(jid) || slot_of(jid) >= 0 {continue}
 		free := slot_of(-1)
 		if free < 0 {break}
@@ -133,4 +164,33 @@ slot_of :: proc(jid: c.int) -> int {
 		if s == jid {return i}
 	}
 	return -1
+}
+
+// Give a joystick with no mapping a copy of this platform's mapping for the
+// same vendor and product, under its own GUID. A GUID is 16 bytes in hex:
+// bus, vendor, product and version, each 16 bits little-endian and padded
+// with zeros. Only the version (firmware) differs between copies of one
+// controller, so match the rest, preferring the same bus (USB or Bluetooth).
+@(private = "file")
+borrow_mapping :: proc(jid: c.int) {
+	guid := glfw.GetJoystickGUID(jid)
+	if len(guid) != 32 {return}
+	vendor_product := guid[8:20]
+	best: string
+	lines := MAPPINGS
+	for line in strings.split_lines_iterator(&lines) {
+		if len(line) < 33 || line[0] == '#' || line[32] != ',' {continue}
+		if !strings.contains(line, "platform:" + PLATFORM) {continue}
+		if line[8:20] != vendor_product {continue}
+		best = line
+		if line[:4] == guid[:4] {break}
+	}
+	if best == "" {
+		fmt.eprintfln("[w2d] no gamepad mapping for %q (%s)", glfw.GetJoystickName(jid), guid)
+		return
+	}
+	mapping := fmt.ctprintf("%s%s", guid, best[32:])
+	if !glfw.UpdateGamepadMappings(mapping) {
+		fmt.eprintfln("[w2d] glfw.UpdateGamepadMappings failed for %s", guid)
+	}
 }
