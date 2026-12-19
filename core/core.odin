@@ -24,6 +24,46 @@ Rect :: struct {
 
 Color :: [4]u8
 
+// One draw call, as begin_draw_log records them (end_draw_log).
+Draw_Call :: struct {
+	texture: Texture_Handle, // the texture its quads drew from
+	width:   int, // the texture's size
+	height:  int,
+	quads:   int,
+	reason:  Flush_Reason, // why the batch ended here
+	tags:    []u64, // the draw tags of its quads (set_draw_tag), each once, in order
+}
+
+// The colour the draw log's tint gives draw call `i`: twelve that are
+// easy to tell apart, then round again.
+draw_log_color :: proc(i: int) -> Color {
+	PALETTE :: [12]Color {
+		{0x4e, 0x9b, 0xff, 255},
+		{0xff, 0x8a, 0x3d, 255},
+		{0x3d, 0xd6, 0x8c, 255},
+		{0xff, 0x5c, 0xa8, 255},
+		{0xf5, 0xd0, 0x3b, 255},
+		{0xa7, 0x7b, 0xff, 255},
+		{0x3d, 0xd9, 0xe8, 255},
+		{0xff, 0x55, 0x55, 255},
+		{0x9a, 0xe6, 0x3c, 255},
+		{0xff, 0xb3, 0xe0, 255},
+		{0x8c, 0xa3, 0xc7, 255},
+		{0xd9, 0x9a, 0x5b, 255},
+	}
+	palette := PALETTE
+	return palette[i %% len(palette)]
+}
+
+// Why a batch was drawn where it was: the next quad needs another texture
+// (or sampler), the batch is full, or something else changed (a shader,
+// blend mode, camera, scissor or render texture) or the frame ended.
+Flush_Reason :: enum u8 {
+	Other,
+	Texture,
+	Full,
+}
+
 Stats :: struct {
 	frame_time_ms:    f32, // last frame time in milliseconds
 	fps:              f32, // frames per second (1 / frame_time)

@@ -150,6 +150,11 @@ Render_Backend :: struct {
 	get_stats:                proc(frame_time: f32) -> Stats,
 	get_stats_so_far:         proc() -> Stats,
 
+	// The draw log and its tint (engine.odin: begin_draw_log).
+	begin_draw_log:           proc(tint: bool),
+	end_draw_log:             proc(allocator: runtime.Allocator) -> []Draw_Call,
+	set_draw_tag:             proc(tag: u64),
+
 	// Load a custom shader from WGSL source. Returns an opaque handle. If
 	// compilation fails, ok is false but the handle is still valid: draws
 	// with it use the default shader until a successful reload_shader.

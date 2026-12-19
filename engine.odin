@@ -214,6 +214,26 @@ get_stats_so_far :: proc() -> Stats {
 	return ctx.renderer.get_stats_so_far()
 }
 
+// The draw log: every draw call made from begin_draw_log to
+// end_draw_log, with the texture it drew from, its quads, why it ended
+// there, and the tags of its quads (set_draw_tag), so a tool can say what
+// each draw call drew. With `tint`, each draw call's quads are coloured
+// draw_log_color(its number) over their texture, to show the calls on the
+// picture. Both flush the batch. The calls are allocated with `allocator`.
+begin_draw_log :: proc(tint := false) {
+	ctx.renderer.begin_draw_log(tint)
+}
+
+end_draw_log :: proc(allocator := context.temp_allocator) -> []Draw_Call {
+	return ctx.renderer.end_draw_log(allocator)
+}
+
+// Tag the quads drawn from now on (0: none), for the draw log: say, the
+// thing being drawn. Costs nothing while no log is on.
+set_draw_tag :: proc(tag: u64) {
+	ctx.renderer.set_draw_tag(tag)
+}
+
 // Return the underlying GPU device handle. For the wgpu backend this is a wgpu.Device.
 get_gpu_device :: proc() -> rawptr {
 	return ctx.renderer.get_gpu_device()

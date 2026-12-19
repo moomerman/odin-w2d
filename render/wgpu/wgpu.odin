@@ -230,6 +230,27 @@ Batch_State :: struct {
 	bind_group:    wgpu.BindGroup, // current projection+sampler+texture bind group
 	active_shader: core.Shader_Handle, // zero-value = default pipeline
 	blend_mode:    core.Blend_Mode,
+	texture:       core.Texture_Handle, // the bound texture's handle, for the draw log
+	tags:          [BATCH_MAX_QUADS]u64, // each quad's draw tag, while logging
+}
+
+// The draw log (begin_draw_log): each flush between begin and end, with
+// its quads' tags in one array.
+@(private = "package")
+Draw_Log :: struct {
+	on:     bool,
+	tint:   bool, // colour each draw call's quads by draw_log_color
+	tag:    u64, // set_draw_tag: the tag of the quads pushed next
+	reason: core.Flush_Reason, // why the next flush happens
+	calls:  [dynamic]Draw_Log_Call,
+	tags:   [dynamic]u64,
+}
+
+@(private = "package")
+Draw_Log_Call :: struct {
+	call:       core.Draw_Call, // tags filled in by end_draw_log
+	tags_start: int,
+	tags_end:   int,
 }
 
 @(private = "package")
@@ -301,6 +322,7 @@ Renderer :: struct {
 	frame:                Frame_State,
 	frame_index:          u64, // incremented by every begin_frame
 	batch:                Batch_State,
+	draw_log:             Draw_Log,
 
 	// Active scissor rect in logical pixels, or nil for full viewport.
 	scissor_rect:         Maybe(core.Rect),
@@ -362,6 +384,9 @@ backend :: proc() -> core.Render_Backend {
 		get_white_texture = renderer_get_white_texture,
 		get_stats = renderer_get_stats,
 		get_stats_so_far = renderer_get_stats_so_far,
+		begin_draw_log = renderer_begin_draw_log,
+		end_draw_log = renderer_end_draw_log,
+		set_draw_tag = renderer_set_draw_tag,
 		load_shader = renderer_load_shader,
 		reload_shader = renderer_reload_shader,
 		set_shader_uniform = renderer_set_shader_uniform,
@@ -783,6 +808,45 @@ stats_from :: proc(s: Renderer_Stats, frame_time: f32) -> core.Stats {
 		textures_alive = s.textures_alive,
 		texture_memory = s.texture_memory,
 	}
+}
+
+//----------//
+// DRAW LOG //
+//----------//
+
+@(private = "file")
+renderer_begin_draw_log :: proc(tint: bool) {
+	r := &renderer
+	renderer_flush() // what came before is not in it
+	r.draw_log.on = true
+	r.draw_log.tint = tint
+	r.draw_log.reason = .Other
+	if r.draw_log.calls.allocator.procedure == nil {
+		r.draw_log.calls.allocator = r.ctx.allocator
+		r.draw_log.tags.allocator = r.ctx.allocator
+	}
+	clear(&r.draw_log.calls)
+	clear(&r.draw_log.tags)
+}
+
+@(private = "file")
+renderer_end_draw_log :: proc(allocator: runtime.Allocator) -> []core.Draw_Call {
+	r := &renderer
+	renderer_flush()
+	r.draw_log.on = false
+	r.draw_log.tint = false
+	out := make([]core.Draw_Call, len(r.draw_log.calls), allocator)
+	for c, i in r.draw_log.calls {
+		out[i] = c.call
+		out[i].tags = make([]u64, c.tags_end - c.tags_start, allocator)
+		copy(out[i].tags, r.draw_log.tags[c.tags_start:c.tags_end])
+	}
+	return out
+}
+
+@(private = "file")
+renderer_set_draw_tag :: proc(tag: u64) {
+	renderer.draw_log.tag = tag
 }
 
 //----------------------//

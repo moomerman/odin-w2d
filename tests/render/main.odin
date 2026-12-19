@@ -50,6 +50,7 @@ tests := []Test {
 	{name = "uniform_type_conversion", run = test_uniform_type_conversion},
 	{name = "many_quads", run = test_many_quads},
 	{name = "stats_so_far", run = test_stats_so_far},
+	{name = "draw_log", run = test_draw_log},
 	{name = "alpha_render_texture_compositing", run = test_alpha_render_texture_compositing},
 	{name = "alpha_texture_pixels", run = test_alpha_texture_pixels},
 	{name = "alpha_gradient_to_transparent", run = test_alpha_gradient_to_transparent},
@@ -493,6 +494,44 @@ test_stats_so_far :: proc(step: int) -> (done: bool) {
 	for i in 0 ..< 2 {w.draw_rect({20 + f32(i), 0, 1, 1}, w.GREEN)}
 	last := w.get_stats_so_far()
 	expect(last.quads - after.quads == 2, "two quads in the same batch counted")
+	return true
+}
+
+// The draw log: each draw call between begin and end, with its texture,
+// quads, why it ended, and its quads' tags; with the tint, each call's
+// quads in draw_log_color of its number.
+test_draw_log :: proc(step: int) -> (done: bool) {
+	tex := red_blue_texture()
+	defer w.destroy_texture(&tex)
+	w.clear(w.BLACK)
+	w.draw_rect({0, 0, 10, 10}, w.RED) // before the log: not in it
+	w.begin_draw_log(tint = true)
+	w.set_draw_tag(1)
+	w.draw_rect({100, 100, 40, 40}, w.WHITE)
+	w.set_draw_tag(2)
+	w.draw_rect({150, 100, 40, 40}, w.WHITE)
+	w.draw_rect({200, 100, 40, 40}, w.WHITE)
+	w.set_draw_tag(3)
+	w.draw_texture(tex, {300, 100})
+	w.set_draw_tag(0)
+	calls := w.end_draw_log()
+	w.draw_rect({400, 100, 40, 40}, w.WHITE) // after it: not tinted
+	expect(len(calls) == 2, fmt.tprintf("two draw calls logged (%d)", len(calls)))
+	if len(calls) == 2 {
+		expect(calls[0].quads == 3, "the first: three white quads")
+		expect(calls[0].reason == .Texture, "ended by a texture change")
+		expect(
+			len(calls[0].tags) == 2 && calls[0].tags[0] == 1 && calls[0].tags[1] == 2,
+			"tagged 1 and 2, each once",
+		)
+		expect(calls[1].texture == tex.handle, "the second draws from the texture")
+		expect(calls[1].width == 2 && calls[1].height == 1, "of its size")
+		expect(len(calls[1].tags) == 1 && calls[1].tags[0] == 3, "tagged 3")
+	}
+	s := snap()
+	expect_color(at(s, 120, 120), w.draw_log_color(0), "the first call's quads in colour 0")
+	expect_color(at(s, 420, 120), w.WHITE, "a quad after the log as drawn")
+	expect_color(at(s, 5, 5), w.RED, "and one before it")
 	return true
 }
 
