@@ -206,6 +206,14 @@ get_stats :: proc() -> Stats {
 	return ctx.renderer.get_stats(ctx.frame_time)
 }
 
+// Rendering statistics for the frame being drawn, counted so far: take
+// them before and after drawing something (with a render texture change
+// between, which flushes the batch) to see what that part costs. The
+// frame time and fps are 0.
+get_stats_so_far :: proc() -> Stats {
+	return ctx.renderer.get_stats_so_far()
+}
+
 // Return the underlying GPU device handle. For the wgpu backend this is a wgpu.Device.
 get_gpu_device :: proc() -> rawptr {
 	return ctx.renderer.get_gpu_device()

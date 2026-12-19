@@ -361,6 +361,7 @@ backend :: proc() -> core.Render_Backend {
 		get_texture_sampling = renderer_get_texture_sampling,
 		get_white_texture = renderer_get_white_texture,
 		get_stats = renderer_get_stats,
+		get_stats_so_far = renderer_get_stats_so_far,
 		load_shader = renderer_load_shader,
 		reload_shader = renderer_reload_shader,
 		set_shader_uniform = renderer_set_shader_uniform,
@@ -759,7 +760,18 @@ renderer_shutdown :: proc() {
 
 @(private = "file")
 renderer_get_stats :: proc(frame_time: f32) -> core.Stats {
-	s := renderer.last_stats
+	return stats_from(renderer.last_stats, frame_time)
+}
+
+// What this frame has drawn so far: draws still in the batch are not
+// counted until it is flushed (a render texture change flushes it).
+@(private = "file")
+renderer_get_stats_so_far :: proc() -> core.Stats {
+	return stats_from(renderer.current_stats, 0)
+}
+
+@(private = "file")
+stats_from :: proc(s: Renderer_Stats, frame_time: f32) -> core.Stats {
 	return core.Stats {
 		frame_time_ms = frame_time * 1000.0,
 		fps = frame_time > 0 ? 1.0 / frame_time : 0,

@@ -148,6 +148,7 @@ Render_Backend :: struct {
 
 	// Get rendering statistics for the most recently completed frame.
 	get_stats:                proc(frame_time: f32) -> Stats,
+	get_stats_so_far:         proc() -> Stats,
 
 	// Load a custom shader from WGSL source. Returns an opaque handle. If
 	// compilation fails, ok is false but the handle is still valid: draws
