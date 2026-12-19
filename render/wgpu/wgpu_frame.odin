@@ -560,7 +560,9 @@ log_draw_call :: proc(r: ^Renderer) {
 			tags_end = len(l.tags),
 		},
 	)
-	if !l.tint {return}
+	// Untagged calls (only tag 0: a background, a picture drawn back) keep
+	// their colours, so a picture drawn with the tint on shows through.
+	if !l.tint || (len(l.tags) - start == 1 && l.tags[start] == 0) {return}
 	c := core.draw_log_color(n)
 	tr, tg, tb := f32(c[0]) / 255, f32(c[1]) / 255, f32(c[2]) / 255
 	for v in 0 ..< r.batch.vertex_count {

@@ -514,10 +514,11 @@ test_draw_log :: proc(step: int) -> (done: bool) {
 	w.set_draw_tag(3)
 	w.draw_texture(tex, {300, 100})
 	w.set_draw_tag(0)
+	w.draw_rect({500, 100, 40, 40}, w.WHITE) // untagged: logged, not tinted
 	calls := w.end_draw_log()
 	w.draw_rect({400, 100, 40, 40}, w.WHITE) // after it: not tinted
-	expect(len(calls) == 2, fmt.tprintf("two draw calls logged (%d)", len(calls)))
-	if len(calls) == 2 {
+	expect(len(calls) == 3, fmt.tprintf("three draw calls logged (%d)", len(calls)))
+	if len(calls) == 3 {
 		expect(calls[0].quads == 3, "the first: three white quads")
 		expect(calls[0].reason == .Texture, "ended by a texture change")
 		expect(
@@ -527,10 +528,12 @@ test_draw_log :: proc(step: int) -> (done: bool) {
 		expect(calls[1].texture == tex.handle, "the second draws from the texture")
 		expect(calls[1].width == 2 && calls[1].height == 1, "of its size")
 		expect(len(calls[1].tags) == 1 && calls[1].tags[0] == 3, "tagged 3")
+		expect(len(calls[2].tags) == 1 && calls[2].tags[0] == 0, "the third untagged")
 	}
 	s := snap()
 	expect_color(at(s, 120, 120), w.draw_log_color(0), "the first call's quads in colour 0")
 	expect_color(at(s, 420, 120), w.WHITE, "a quad after the log as drawn")
+	expect_color(at(s, 520, 120), w.WHITE, "an untagged call as drawn")
 	expect_color(at(s, 5, 5), w.RED, "and one before it")
 	return true
 }

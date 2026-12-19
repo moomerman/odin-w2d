@@ -219,7 +219,9 @@ get_stats_so_far :: proc() -> Stats {
 // there, and the tags of its quads (set_draw_tag), so a tool can say what
 // each draw call drew. With `tint`, each draw call's quads are coloured
 // draw_log_color(its number) over their texture, to show the calls on the
-// picture. Both flush the batch. The calls are allocated with `allocator`.
+// picture; a call whose quads are all untagged (tag 0) keeps its colours,
+// so a picture drawn into a render texture with the tint on and drawn back
+// untagged shows its tinted calls. Both flush the batch. The calls are allocated with `allocator`.
 begin_draw_log :: proc(tint := false) {
 	ctx.renderer.begin_draw_log(tint)
 }
