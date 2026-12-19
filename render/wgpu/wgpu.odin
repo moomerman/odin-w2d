@@ -41,11 +41,13 @@ GPU_BUFFER_VERTICES :: BATCH_MAX_VERTICES * GPU_BUFFER_BATCHES
 // The projection buffer holds multiple view-projection matrices so that
 // mid-frame camera changes (e.g. world → UI) each get their own slot.
 // Slot 0 always holds the base window projection; each frame's camera and
-// render-target changes use slots 1 ..< MAX_PROJECTION_SLOTS.
-// Same principle as GPU_BUFFER_BATCHES for vertices.
+// render-target changes use slots 1 and up. Same principle as
+// GPU_BUFFER_BATCHES for vertices. The buffer starts with
+// PROJECTION_SLOTS slots and doubles when a frame runs out
+// (next_projection_slot), so there is no per-frame limit.
 // Each slot is aligned to 256 bytes (wgpu min_uniform_buffer_offset_alignment).
 @(private = "package")
-MAX_PROJECTION_SLOTS :: 32
+PROJECTION_SLOTS :: 32
 @(private = "package")
 PROJECTION_SLOT_STRIDE :: 256 // must be >= min_uniform_buffer_offset_alignment
 @(private = "package")
@@ -256,8 +258,9 @@ Renderer :: struct {
 	// Bind group for projection + sampler + texture
 	bind_group_layout:    wgpu.BindGroupLayout,
 
-	// Projection uniform buffer (holds MAX_PROJECTION_SLOTS matrices)
+	// Projection uniform buffer (holds projection_capacity matrices)
 	projection_buffer:    wgpu.Buffer,
+	projection_capacity:  int, // slots in projection_buffer
 	projection_offset:    u64, // byte offset of the current slot
 	projection_slot:      int, // next slot to write to
 	base_projection:      matrix[4, 4]f32, // CPU copy of slot 0
@@ -489,14 +492,8 @@ renderer_on_device_ready :: proc() {
 	}
 
 	// Create projection uniform buffer (multi-slot for mid-frame camera changes)
-	r.projection_buffer = wgpu.DeviceCreateBuffer(
-		r.device,
-		&{
-			label = "Projection Uniform Buffer",
-			usage = {.Uniform, .CopyDst},
-			size = PROJECTION_SLOT_STRIDE * MAX_PROJECTION_SLOTS,
-		},
-	)
+	r.projection_capacity = PROJECTION_SLOTS
+	r.projection_buffer = create_projection_buffer(r.projection_capacity)
 
 	// Create the first vertex buffer (GPU side); more are added on demand.
 	append(&r.vertex_buffers, create_vertex_buffer())
@@ -809,18 +806,50 @@ renderer_set_view_projection :: proc(m: matrix[4, 4]f32) {
 		}
 		return
 	}
-	assert(
-		r.projection_slot < MAX_PROJECTION_SLOTS,
-		"Too many camera changes in one frame (MAX_PROJECTION_SLOTS). Use push_transform for per-object transforms.",
-	)
-	offset := u64(r.projection_slot) * PROJECTION_SLOT_STRIDE
+	offset := next_projection_slot()
 	m := m
 	wgpu.QueueWriteBuffer(r.queue, r.projection_buffer, offset, &m, size_of(m))
 	r.projection_offset = offset
-	r.projection_slot += 1
 	// Invalidate the current bind group so the next draw call creates a new one
 	// referencing the updated projection offset.
 	r.batch.texture_view = nil
+}
+
+// Take the next free projection slot this frame and return its byte
+// offset. When every slot is taken, the buffer is replaced by one twice
+// the size: draws already recorded keep the old buffer (released after
+// submit, like a grown shader uniform buffer), the new one gets the base
+// projection in slot 0, and bind groups are made again against it.
+@(private = "package")
+next_projection_slot :: proc() -> u64 {
+	r := &renderer
+	if r.projection_slot >= r.projection_capacity {
+		append(&r.frame.released_buffers, r.projection_buffer)
+		r.projection_capacity *= 2
+		r.projection_buffer = create_projection_buffer(r.projection_capacity)
+		base := r.base_projection
+		wgpu.QueueWriteBuffer(r.queue, r.projection_buffer, 0, &base, size_of(base))
+		r.projection_slot = 1
+		// The cache's bind groups point at the old buffer; they are still
+		// in frame.bind_groups, so they are released after submit.
+		clear(&r.frame.bind_group_cache)
+		r.batch.texture_view = nil
+	}
+	offset := u64(r.projection_slot) * PROJECTION_SLOT_STRIDE
+	r.projection_slot += 1
+	return offset
+}
+
+@(private = "file")
+create_projection_buffer :: proc(slots: int) -> wgpu.Buffer {
+	return wgpu.DeviceCreateBuffer(
+		renderer.device,
+		&{
+			label = "Projection Uniform Buffer",
+			usage = {.Uniform, .CopyDst},
+			size = PROJECTION_SLOT_STRIDE * u64(slots),
+		},
+	)
 }
 
 @(private = "file")

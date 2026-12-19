@@ -344,11 +344,7 @@ renderer_set_render_target :: proc(
 		r.projection_offset = 0
 	} else {
 		projection := linalg.matrix_ortho3d_f32(0, f32(target_w), f32(target_h), 0, -1, 1)
-		assert(
-			r.projection_slot < MAX_PROJECTION_SLOTS,
-			"Too many render target switches in one frame (MAX_PROJECTION_SLOTS)",
-		)
-		offset := u64(r.projection_slot) * PROJECTION_SLOT_STRIDE
+		offset := next_projection_slot()
 		wgpu.QueueWriteBuffer(
 			r.queue,
 			r.projection_buffer,
@@ -357,7 +353,6 @@ renderer_set_render_target :: proc(
 			size_of(projection),
 		)
 		r.projection_offset = offset
-		r.projection_slot += 1
 	}
 
 	// Reset scissor — the new pass defaults to full viewport.

@@ -42,6 +42,7 @@ tests := []Test {
 	{name = "fixed_timestep", run = test_fixed_timestep},
 	{name = "projection_before_camera", run = test_projection_before_camera},
 	{name = "projection_after_render_texture", run = test_projection_after_render_texture},
+	{name = "many_camera_changes", run = test_many_camera_changes},
 	{name = "transform_stack", run = test_transform_stack},
 	{name = "uniforms_per_draw", run = test_uniforms_per_draw},
 	{name = "uniform_buffer_growth", run = test_uniform_buffer_growth},
@@ -336,6 +337,34 @@ test_projection_after_render_texture :: proc(step: int) -> bool {
 	if step == 0 {
 		expect_color(at(s, 510, 330), w.GREEN, "rect drawn after the render texture")
 	}
+	return step == 1
+}
+
+// More camera changes and render-texture switches in one frame than the
+// projection buffer starts with (a scene with layers, lights and post
+// effects once asserted): the buffer grows, and every draw keeps its own
+// camera, in this frame and the next.
+test_many_camera_changes :: proc(step: int) -> bool {
+	w.draw_rect({0, 0, 20, 20}, w.RED)
+	for i in 0 ..< 100 {
+		if i % 3 == 0 {
+			w.set_render_texture(small_rt, w.BLANK)
+			w.draw_rect({0, 0, 16, 16}, w.BLUE)
+			w.reset_render_texture()
+		}
+		offset := w.Vec2{300 + f32(i % 10) * 20, 40 + f32(i / 10) * 20}
+		w.set_camera(w.Camera{offset = offset, zoom = 1})
+		w.draw_rect({0, 0, 10, 10}, w.GREEN if i % 2 == 0 else w.BLUE)
+	}
+	w.set_camera(nil)
+	w.draw_rect({20, 0, 20, 20}, w.WHITE)
+	s := snap()
+	expect_color(at(s, 10, 10), w.RED, "screen rect before the cameras")
+	expect_color(at(s, 305, 45), w.GREEN, "first camera's rect")
+	expect_color(at(s, 325, 45), w.BLUE, "second camera's rect")
+	expect_color(at(s, 315, 45), w.BLACK, "nothing between them")
+	expect_color(at(s, 485, 225), w.BLUE, "last camera's rect")
+	expect_color(at(s, 30, 10), w.WHITE, "screen rect after the cameras")
 	return step == 1
 }
 
