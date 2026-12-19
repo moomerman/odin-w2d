@@ -231,9 +231,12 @@ end_draw_log :: proc(allocator := context.temp_allocator) -> []Draw_Call {
 }
 
 // Tag the quads drawn from now on (0: none), for the draw log: say, the
-// thing being drawn. Costs nothing while no log is on.
+// thing being drawn. Costs nothing while no log is on, and does nothing
+// before init, so code that tags its drawing runs in tests with no renderer.
 set_draw_tag :: proc(tag: u64) {
-	ctx.renderer.set_draw_tag(tag)
+	if ctx.renderer.set_draw_tag != nil {
+		ctx.renderer.set_draw_tag(tag)
+	}
 }
 
 // Return the underlying GPU device handle. For the wgpu backend this is a wgpu.Device.
