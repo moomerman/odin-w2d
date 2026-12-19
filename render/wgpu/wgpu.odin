@@ -763,10 +763,11 @@ renderer_get_stats :: proc(frame_time: f32) -> core.Stats {
 	return stats_from(renderer.last_stats, frame_time)
 }
 
-// What this frame has drawn so far: draws still in the batch are not
-// counted until it is flushed (a render texture change flushes it).
+// What this frame has drawn so far. The batch is flushed first, so the
+// draws made before the call are counted and the ones after are not.
 @(private = "file")
 renderer_get_stats_so_far :: proc() -> core.Stats {
+	renderer_flush()
 	return stats_from(renderer.current_stats, 0)
 }
 
