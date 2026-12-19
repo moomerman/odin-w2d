@@ -30,7 +30,7 @@ check-example:
     odin check examples/{{example}} {{vet_flags}} -vet-packages:main,game
 
 check:
-    odin check . -no-entry-point {{vet_flags}} -vet-packages:engine,core,backend,renderer_wgpu,window_darwin,window_sdl3,window_js,window_null,audio_miniaudio,audio_webaudio,gamepad_sdl3,gamepad_js
+    odin check . -no-entry-point {{vet_flags}} -vet-packages:engine,core,backend,renderer_wgpu,window_darwin,window_sdl3,window_glfw,window_js,window_null,audio_miniaudio,audio_webaudio,gamepad_sdl3,gamepad_glfw,gamepad_js
 
 check-ui:
     odin check ui -no-entry-point {{vet_flags}} -vet-packages:ui

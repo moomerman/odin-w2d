@@ -174,22 +174,22 @@ destroy_shader(&shader)
 
 Backends are selected at compile time — your game code doesn't need to specify them:
 
-- **macOS** — native Cocoa window + wgpu renderer + miniaudio
+- **macOS** — GLFW window and gamepads (linked statically, nothing to install) + wgpu renderer + miniaudio. `-define:W2D_COCOA=true` builds the previous native Cocoa window with SDL3 gamepads, for comparison
 - **Desktop (other)** — SDL3 window + wgpu renderer + miniaudio
 - **Web** — JS canvas + wgpu renderer + Web Audio
 - **Headless** — null window (offscreen target) + wgpu renderer, for tests and automation
 
-Gamepads go through SDL3 on every desktop platform (including macOS) and the browser Gamepad API on web.
+Gamepads go through GLFW on macOS (no rumble), SDL3 on other desktops, and the browser Gamepad API on web.
 
 The library is structured as:
 
 ```
 engine (public API)  ->  core/ (shared types & interfaces)
                      ->  backend/ (platform wiring)
-                     ->  window/{sdl3,darwin,js,null}
+                     ->  window/{glfw,sdl3,darwin,js,null}
                      ->  render/wgpu/
                      ->  audio/{miniaudio,webaudio}
-                     ->  gamepad/{sdl3,js}
+                     ->  gamepad/{glfw,sdl3,js}
 ```
 
 ## Known issues
