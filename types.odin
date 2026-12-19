@@ -29,6 +29,10 @@ Blend_Mode :: core.Blend_Mode
 Texture_Filter :: core.Texture_Filter
 Texture_Wrap :: core.Texture_Wrap
 Stats :: core.Stats
+Draw_Call :: core.Draw_Call
+Flush_Reason :: core.Flush_Reason
+// The colour the draw log's tint gives draw call `i` (begin_draw_log).
+draw_log_color :: core.draw_log_color
 
 Audio_Source :: core.Audio_Source
 Audio_Instance :: core.Audio_Instance

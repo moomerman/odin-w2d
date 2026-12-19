@@ -163,6 +163,7 @@ renderer_flush :: proc() {
 			append(&r.vertex_buffers, create_vertex_buffer())
 		}
 	}
+	if r.draw_log.on {log_draw_call(r)}
 	vertex_buffer := r.vertex_buffers[r.batch.buffer_index]
 	data_size := uint(r.batch.vertex_count * VERTEX_SIZE)
 	gpu_offset := uint(r.batch.buffer_offset * VERTEX_SIZE)
@@ -506,6 +507,7 @@ prepare_quad :: proc(tex_handle: core.Texture_Handle) -> ^Renderer {
 
 	sampler := r.samplers[entry.filter][entry.wrap]
 	if r.batch.texture_view != entry.view || r.batch.sampler != sampler {
+		r.draw_log.reason = .Texture
 		renderer_flush()
 		r.batch.texture_view = entry.view
 		r.batch.sampler = sampler
@@ -514,10 +516,62 @@ prepare_quad :: proc(tex_handle: core.Texture_Handle) -> ^Renderer {
 	}
 
 	if r.batch.vertex_count + 4 > BATCH_MAX_VERTICES {
+		r.draw_log.reason = .Full
 		renderer_flush()
 	}
+	r.draw_log.reason = .Other
+	r.batch.texture = tex_handle
+	if r.draw_log.on {r.batch.tags[r.batch.vertex_count / 4] = r.draw_log.tag}
 
 	return r
+}
+
+// Note the batch about to be drawn in the draw log, and with the tint on,
+// colour its quads by its number in the log.
+@(private = "file")
+log_draw_call :: proc(r: ^Renderer) {
+	l := &r.draw_log
+	quads := r.batch.vertex_count / 4
+	entry, _ := r.textures[r.batch.texture]
+	start := len(l.tags)
+	for q in 0 ..< quads {
+		tag := r.batch.tags[q]
+		seen := false
+		for t in l.tags[start:] {
+			if t == tag {
+				seen = true
+				break
+			}
+		}
+		if !seen {append(&l.tags, tag)}
+	}
+	n := len(l.calls)
+	append(
+		&l.calls,
+		Draw_Log_Call {
+			call = {
+				texture = r.batch.texture,
+				width = entry.width,
+				height = entry.height,
+				quads = quads,
+				reason = l.reason,
+			},
+			tags_start = start,
+			tags_end = len(l.tags),
+		},
+	)
+	// Untagged calls (only tag 0: a background, a picture drawn back) keep
+	// their colours, so a picture drawn with the tint on shows through.
+	if !l.tint || (len(l.tags) - start == 1 && l.tags[start] == 0) {return}
+	c := core.draw_log_color(n)
+	tr, tg, tb := f32(c[0]) / 255, f32(c[1]) / 255, f32(c[2]) / 255
+	for v in 0 ..< r.batch.vertex_count {
+		base := v * VERTEX_FLOATS
+		a := r.batch.vertices[base + 7]
+		r.batch.vertices[base + 4] = tr * a
+		r.batch.vertices[base + 5] = tg * a
+		r.batch.vertices[base + 6] = tb * a
+	}
 }
 
 // Convert a straight-alpha Color ([4]u8) to four premultiplied f32 components.
