@@ -49,6 +49,7 @@ tests := []Test {
 	{name = "uniforms_set_at_init", run = test_uniforms_set_at_init},
 	{name = "uniform_type_conversion", run = test_uniform_type_conversion},
 	{name = "many_quads", run = test_many_quads},
+	{name = "stats_so_far", run = test_stats_so_far},
 	{name = "alpha_render_texture_compositing", run = test_alpha_render_texture_compositing},
 	{name = "alpha_texture_pixels", run = test_alpha_texture_pixels},
 	{name = "alpha_gradient_to_transparent", run = test_alpha_gradient_to_transparent},
@@ -471,6 +472,27 @@ test_many_quads :: proc(step: int) -> bool {
 	expect_color(at(s, 350, 150), w.BLUE, "middle quads")
 	expect_color(at(s, 550, 50), w.GREEN, "last quad")
 	expect(w.get_stats().quads >= 0, "stats readable")
+	return true
+}
+
+// get_stats_so_far counts what this frame has drawn up to now, flushing
+// the batch first: taken before and after a part of the frame, the
+// difference is what that part drew, whether it changed render texture or
+// not.
+test_stats_so_far :: proc(step: int) -> (done: bool) {
+	w.clear(w.BLACK)
+	w.draw_rect({0, 0, 10, 10}, w.RED)
+	before := w.get_stats_so_far()
+	w.set_render_texture(small_rt, w.BLANK)
+	for i in 0 ..< 3 {w.draw_rect({f32(i), 0, 1, 1}, w.BLUE)}
+	w.reset_render_texture()
+	after := w.get_stats_so_far()
+	expect(after.quads - before.quads == 3, "three quads drawn into the render texture")
+	expect(after.draw_calls - before.draw_calls == 1, "one draw call for them")
+	expect(before.quads == 1, "the quad before counted")
+	for i in 0 ..< 2 {w.draw_rect({20 + f32(i), 0, 1, 1}, w.GREEN)}
+	last := w.get_stats_so_far()
+	expect(last.quads - after.quads == 2, "two quads in the same batch counted")
 	return true
 }
 
