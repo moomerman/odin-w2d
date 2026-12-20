@@ -1,7 +1,7 @@
 // odin run examples/nine_slice -- <scene>
 //
-// A prototype for in-game dialog windows: one small picture drawn at any
-// size without stretching its corners or edges (nine-slice), then used for
+// In-game dialog windows from nine-slice (draw_texture_nine_slice): one
+// small picture drawn at any size without stretching its corners, used for
 // a dialog box, a name tag, a portrait frame, a choice menu and a speech
 // bubble in a little RPG town. Scenes: slices, prompt, dialog, choice,
 // bubble.
@@ -33,30 +33,10 @@ main :: proc() {
 	w.run(init, frame, shutdown)
 }
 
-// ---- nine-slice ----
-
-// Draw `src` (a region of `tex`) into `dst`: the four corners at their own
-// size, the edges stretched one way, the middle both ways. `m` is the
-// left, top, right and bottom margin in source pixels; `scale` sizes the
-// margins on screen (pixel art drawn bigger).
-draw_nine_slice :: proc(tex: w.Texture, src: w.Rect, m: [4]f32, dst: w.Rect, scale: f32 = 1, tint := w.WHITE) {
-	sx := [4]f32{src.x, src.x + m[0], src.x + src.w - m[2], src.x + src.w}
-	sy := [4]f32{src.y, src.y + m[1], src.y + src.h - m[3], src.y + src.h}
-	dx := [4]f32{dst.x, dst.x + m[0] * scale, dst.x + dst.w - m[2] * scale, dst.x + dst.w}
-	dy := [4]f32{dst.y, dst.y + m[1] * scale, dst.y + dst.h - m[3] * scale, dst.y + dst.h}
-	for j in 0 ..< 3 {
-		for i in 0 ..< 3 {
-			s := w.Rect{sx[i], sy[j], sx[i + 1] - sx[i], sy[j + 1] - sy[j]}
-			d := w.Rect{dx[i], dy[j], dx[i + 1] - dx[i], dy[j + 1] - dy[j]}
-			if d.w <= 0 || d.h <= 0 {continue}
-			w.draw_texture_rect(tex, s, d, tint)
-		}
-	}
-}
-
 panel :: proc(s: Skin, r: w.Rect) {
 	size := f32(s.tex.width)
-	draw_nine_slice(s.tex, {0, 0, size, size}, s.margin, r)
+	m := s.margin
+	w.draw_texture_nine_slice(s.tex, {0, 0, size, size}, {m, m, m, m}, r)
 }
 
 // ---- pictures, as palette rows like a .sprite file ----

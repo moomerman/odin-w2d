@@ -38,7 +38,7 @@ odin run tools/build_web -- examples/hello --serve # Web + dev server
 
 ## Features
 
-- **Drawing** — rectangles, lines, circles, triangles, rounded rects, ellipses, polygons, polylines, Béziers, arcs, gradients, textures (PNG/BMP/TGA), sub-region blitting and flipping, tinting
+- **Drawing** — rectangles, lines, circles, triangles, rounded rects, ellipses, polygons, polylines, Béziers, arcs, gradients, textures (PNG/BMP/TGA), sub-region blitting and flipping, tinting, nine-slice
 - **Textures** — per-texture filter (nearest/linear) and wrap (clamp/repeat/mirror) modes
 - **Transforms** — a push/pop transform stack applied on the CPU (no flush), composing with the camera; text follows too
 - **Camera, render textures, scissor and blend modes** — alpha, additive and multiply
@@ -80,6 +80,7 @@ draw_rect_gradient_v(rect, top, bottom)       // + _h, draw_quad, draw_circle_gr
 push_transform(translate, rotation?, scale?, origin?) / pop_transform()
 draw_texture(texture, pos, tint?)
 draw_texture_rect(texture, src, dst, tint?)
+draw_texture_nine_slice(texture, src, margins, dst, tint?, scale?, edges?, middle?)
 load_texture(bytes, width?, height?) -> Texture
 update_texture(texture, data, x, y, w, h)
 destroy_texture(&texture)

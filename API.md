@@ -307,6 +307,7 @@ draw_rect_gradient_h :: proc(r: Rect, left, right: Color)
 draw_texture :: proc(tex: Texture, pos: Vec2, tint: Color = WHITE)
 draw_texture_rect :: proc(tex: Texture, src: Rect, dst: Rect, tint: Color = WHITE)
 draw_texture_ex :: proc(tex: Texture, src: Rect, dst: Rect, origin: Vec2, rotation: f32, tint: Color = WHITE)
+draw_texture_nine_slice :: proc(tex: Texture, src: Rect, margins: Nine_Slice, dst: Rect, tint: Color = WHITE, scale: f32 = 1, edges: Nine_Slice_Fill = .Stretch, middle: Nine_Slice_Fill = .Stretch)
 draw_stats :: proc()
 ```
 
@@ -322,6 +323,24 @@ src.w = -src.w
 
 Likewise `y` and `h` to flip vertically. `{x, y, -w, h}` on its own draws the
 neighbouring cell mirrored, not this one.
+
+### Nine-slice
+
+`draw_texture_nine_slice` draws one small picture at any size without
+stretching its corners: a dialog box, a button, a frame. `margins`
+(`Nine_Slice{left, top, right, bottom}`, in source pixels) cut `src` into nine
+pieces. The corners are drawn at their own size times `scale`; the top and
+bottom edges fill across, the sides down, and the middle both ways, each
+stretched or, with `.Repeat`, as whole copies with the last one cut short
+(for patterned borders). A `dst` smaller than its corners shrinks them evenly.
+
+```odin
+// a 12x12 window with 4-pixel borders, drawn 4x as a 304x50 box
+w.draw_texture_nine_slice(window, {0, 0, 12, 12}, {4, 4, 4, 4}, {8, 124, 304, 50}, scale = 4)
+```
+
+`examples/nine_slice` uses it for a dialog box, name tag, portrait frame,
+choice menu and speech bubble.
 
 ## Shapes
 
