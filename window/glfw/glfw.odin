@@ -28,6 +28,11 @@ on_resize: proc()
 @(private = "file")
 events: [dynamic]core.Event
 
+// The paths of dropped files, until the engine has had them: those not yet
+// handed out with get_events, and those it got last time (freed next time).
+@(private = "file")
+drops, handed_drops: [dynamic][]string
+
 @(private = "file")
 odin_ctx: runtime.Context
 
@@ -126,6 +131,14 @@ glfw_init :: proc(width, height: int, title: string, resize_cb: proc()) {
 		context = odin_ctx
 		append(&events, core.Event(core.Text_Event{char = codepoint}))
 	})
+	glfw.SetDropCallback(window, proc "c" (_: glfw.WindowHandle, count: c.int, paths: [^]cstring) {
+		context = odin_ctx
+		copies := make([]string, int(count))
+		for i in 0 ..< int(count) {copies[i] = strings.clone_from_cstring(paths[i])}
+		append(&drops, copies)
+		x, y := glfw.GetCursorPos(window)
+		append(&events, core.Event(core.File_Drop_Event{paths = copies, pos = {f32(x), f32(y)}}))
+	})
 	glfw.SetMouseButtonCallback(window, mouse_button_callback)
 	glfw.SetCursorPosCallback(window, proc "c" (_: glfw.WindowHandle, x, y: f64) {
 		context = odin_ctx
@@ -173,6 +186,10 @@ init_hints :: proc() {
 @(private = "file")
 glfw_shutdown :: proc() {
 	delete(events)
+	free_drops(&drops)
+	free_drops(&handed_drops)
+	delete(drops)
+	delete(handed_drops)
 	momentum_shutdown()
 	for &cursor in system_cursors {
 		if cursor != nil {glfw.DestroyCursor(cursor)}
@@ -204,9 +221,21 @@ glfw_get_surface :: proc(instance: rawptr) -> rawptr {
 
 @(private = "file")
 glfw_get_events :: proc() -> []core.Event {
+	// The paths of drops handed out last time: the engine has copied them.
+	free_drops(&handed_drops)
+	handed_drops, drops = drops, handed_drops
 	result := events[:]
 	clear(&events)
 	return result
+}
+
+@(private = "file")
+free_drops :: proc(list: ^[dynamic][]string) {
+	for paths in list {
+		for path in paths {delete(path)}
+		delete(paths)
+	}
+	clear(list)
 }
 
 @(private = "file")

@@ -126,6 +126,7 @@ Event :: union {
 	Mouse_Scroll_Event,
 	Key_Event,
 	Text_Event,
+	File_Drop_Event,
 }
 
 Mouse_Move_Event :: struct {
@@ -161,6 +162,14 @@ Key_Event :: struct {
 // not text, so they never arrive here.
 Text_Event :: struct {
 	char: rune,
+}
+
+// Files dragged from the desktop and let go over the window: their full
+// paths, and where the pointer was. The strings belong to whoever made the
+// event (the engine copies them). Desktop only: a browser gives no paths.
+File_Drop_Event :: struct {
+	paths: []string,
+	pos:   Vec2,
 }
 
 // macOS reports precise scrolling (trackpads, Magic Mouse) in points, about

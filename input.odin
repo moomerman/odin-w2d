@@ -3,6 +3,7 @@ package engine
 import "core"
 import "core:image"
 import "core:log"
+import "core:strings"
 import "core:unicode/utf8"
 
 @(private = "file")
@@ -27,6 +28,9 @@ Input_State :: struct {
 	key_repeated:             [KEY_COUNT]bool,
 	// The text typed this frame, UTF-8 (see get_text_input).
 	text:                     [dynamic]u8,
+	// Files dropped on the window this frame (owned), and where.
+	dropped:                  [dynamic]string,
+	drop_pos:                 Vec2,
 	// Gamepad snapshots. The backend fills `gamepads_curr` each frame; `gamepads_prev`
 	// holds the previous frame so the accessors can derive went-down / went-up edges.
 	gamepads_curr:            [core.MAX_GAMEPADS]core.Gamepad_State,
@@ -60,6 +64,7 @@ process_input :: proc() {
 	input.key_went_up = {}
 	input.key_repeated = {}
 	resize(&input.text, 0)
+	clear_dropped()
 
 	// Apply deferred mouse-up events from the previous frame. If a new
 	// down event arrives this frame it will cancel the defer below.
@@ -81,6 +86,11 @@ process_input :: proc() {
 	}
 	for event in input.injected {
 		apply_event(event)
+		// inject_file_drop's copies: apply_event made its own.
+		if drop, is_drop := event.(core.File_Drop_Event); is_drop {
+			for path in drop.paths {delete(path)}
+			delete(drop.paths)
+		}
 	}
 	// (the builtin clear is shadowed by the engine's own clear proc)
 	resize(&input.injected, 0)
@@ -149,7 +159,17 @@ apply_event :: proc(event: core.Event) {
 			bytes, n := utf8.encode_rune(e.char)
 			append(&input.text, ..bytes[:n])
 		}
+	case core.File_Drop_Event:
+		input.mouse_pos = e.pos
+		input.drop_pos = e.pos
+		for path in e.paths {append(&input.dropped, strings.clone(path))}
 	}
+}
+
+@(private = "file")
+clear_dropped :: proc() {
+	for path in input.dropped {delete(path)}
+	resize(&input.dropped, 0)
 }
 
 // A character that can be typed: not a control character, a surrogate, or
@@ -169,6 +189,9 @@ input_shutdown :: proc() {
 	input.injected = nil
 	delete(input.text)
 	input.text = nil
+	clear_dropped()
+	delete(input.dropped)
+	input.dropped = nil
 }
 
 
@@ -179,6 +202,19 @@ input_shutdown :: proc() {
 // Get the current mouse position in window coordinates.
 get_mouse_position :: proc() -> Vec2 {
 	return input.mouse_pos
+}
+
+// The files dropped on the window this frame, as full paths, in the order
+// the OS gave them: usually empty. Valid until the next frame. Desktop
+// only (a browser gives no paths); headless, only inject_file_drop's.
+get_dropped_files :: proc() -> []string {
+	return input.dropped[:]
+}
+
+// Where the pointer was when this frame's files were dropped (window
+// coordinates).
+get_drop_position :: proc() -> Vec2 {
+	return input.drop_pos
 }
 
 // Get the mouse movement delta since the last frame.
@@ -503,6 +539,16 @@ inject_text :: proc(text: string) {
 	for r in text {
 		append(&input.injected, core.Event(core.Text_Event{char = r}))
 	}
+}
+
+// Queue files dropped on the window at `pos` (window coordinates), as if
+// dragged from the desktop: get_dropped_files returns them on the next
+// frame. The paths are copied.
+inject_file_drop :: proc(paths: []string, pos: Vec2) {
+	copies := make([]string, len(paths))
+	for path, i in paths {copies[i] = strings.clone(path)}
+	input.inject_pos = pos
+	append(&input.injected, core.Event(core.File_Drop_Event{paths = copies, pos = pos}))
 }
 
 // Queue a pointer move to `pos` (window coordinates). The mouse delta is the

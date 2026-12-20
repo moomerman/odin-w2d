@@ -717,6 +717,18 @@ get_clipboard_text :: proc(allocator := context.temp_allocator) -> string // "" 
 set_clipboard_text :: proc(text: string)
 ```
 
+## Input - Dropped files
+
+Files dragged from the desktop and let go over the window: their full paths,
+for one frame, and where the pointer was. Desktop only (a browser gives a
+page no paths); headless, only `inject_file_drop`'s. Not recorded by
+`W2D_RECORD`.
+
+```odin
+get_dropped_files :: proc() -> []string // usually empty; valid until the next frame
+get_drop_position :: proc() -> Vec2 // window coordinates
+```
+
 ## Input - Gamepad
 
 Opt-in: call `init_gamepad()` once before `run()`. Up to `MAX_GAMEPADS` (4)
@@ -750,6 +762,7 @@ inject_text :: proc(text: string) // typed characters, for get_text_input
 inject_mouse_move :: proc(pos: Vec2) // delta is the distance from the previous position
 inject_mouse_button :: proc(button: Mouse_Button, down: bool) // at the pointer's position
 inject_scroll :: proc(delta: Vec2, momentum := false) // momentum: OS inertia, left out by get_scroll_delta(false)
+inject_file_drop :: proc(paths: []string, pos: Vec2) // files dropped at pos, for get_dropped_files (copied)
 ```
 
 ## Input - Cursor
