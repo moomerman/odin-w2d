@@ -515,6 +515,48 @@ measure_text_ex :: proc(font: Font, text: string, size: f32) -> Vec2
 get_font_metrics :: proc(font: Font, size: f32) -> (ascent, descent, line_height: f32)
 ```
 
+### Boxed text
+
+`draw_text_boxed` wraps text between words at `box.width` (0: only at
+`\n`), aligns each line, and can draw only the first `shown` characters
+(runes; spaces and line breaks count) for a typewriter. The lines are those
+of the whole text, so a word being typed never jumps to the next line.
+`spans` colour byte ranges of the text (later spans win). The top of the
+first line is at `pos.y`; lines are `line_height + line_gap` apart.
+
+```odin
+Text_Align :: enum u8 { Left, Center, Right }
+Text_Box :: struct {
+    width:    f32,        // wrap width in drawing units; 0: break only at \n
+    align:    Text_Align, // within width, or the widest line when width is 0
+    line_gap: f32,        // extra units between lines
+}
+Text_Span :: struct { start, end: int, color: Color } // bytes start ..< end
+
+draw_text_boxed :: proc(text: string, pos: Vec2, size: f32, box: Text_Box, color: Color = WHITE, shown := -1, spans: []Text_Span = nil)
+draw_text_boxed_ex :: proc(font: Font, text: string, pos: Vec2, size: f32, box: Text_Box, color: Color = WHITE, shown := -1, spans: []Text_Span = nil)
+// The widest line by the lines' height, at the screen's density like measure_text.
+measure_text_boxed :: proc(text: string, size: f32, box: Text_Box) -> Vec2
+measure_text_boxed_ex :: proc(font: Font, text: string, size: f32, box: Text_Box) -> Vec2
+```
+
+### Pixel fonts
+
+A pixel font is a TTF whose outlines lie on a square grid (Micro 5,
+Press Start 2P, Jersey 10). At the size where one grid square is one target
+pixel, and at whole multiples of it, every glyph edge lands on a pixel:
+no grey edges. Draw it into a pixel-art canvas (a render texture scaled up
+by a whole number) and it stays on the art's grid. `get_font_pixel_size`
+finds that size from the outlines; `ok` is false for a smooth font. It is
+the number the text procs take as `size`, which is not always the design's
+nominal size, since fontstash sizes a font by ascent less descent (Micro 5:
+11, Press Start 2P: 8, Jersey 10: 20). `fonts/Micro5-Regular.ttf` ships
+with the engine's tests and examples (SIL OFL, `fonts/OFL-Micro5.txt`).
+
+```odin
+get_font_pixel_size :: proc(font: Font) -> (size: f32, ok: bool)
+```
+
 Variable fonts (e.g. `Oxanium[wght].ttf`) render at their default instance;
 there is no weight selection. Ship static instances for other weights.
 

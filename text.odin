@@ -1,7 +1,10 @@
 package engine
 
+import "core:c"
 import "core:math"
+import "core:unicode/utf8"
 import "vendor:fontstash"
+import stbtt "vendor:stb/truetype"
 
 // Text is rasterised at the size it lands on the target, in physical
 // pixels: the requested size times the target's pixel density (the HiDPI
@@ -65,8 +68,11 @@ text_shutdown :: proc() {
 	fontstash.Destroy(&text_state.fs)
 }
 
-// Load a font from TTF data. Returns a Font handle.
+// Load a font from TTF data. Returns a Font handle; 0 (no font) before the
+// renderer is up, as in a test with no window, where text draws nothing
+// and measures as nothing.
 load_font :: proc(data: []u8) -> Font {
+	if text_state.fonts == nil {return Font(0)}
 	fs := &text_state.fs
 	idx := fontstash.AddFontMem(fs, "font", data, false)
 	if idx == fontstash.INVALID {
@@ -105,16 +111,33 @@ draw_text :: proc(text: string, pos: Vec2, size: f32, color: Color = WHITE) {
 
 // Draw text at the given position with a specific font.
 draw_text_ex :: proc(font: Font, text: string, pos: Vec2, size: f32, color: Color = WHITE) {
+	fd, fs, m, scale, ok := _begin_text(font, size)
+	if !ok {return}
+	_draw_line(fd, fs, text, pos, m, scale, color)
+}
+
+// Look up a font, size fontstash for the current target and return the
+// map from drawing units to target pixels (see the top of this file).
+@(private = "file")
+_begin_text :: proc(
+	font: Font,
+	size: f32,
+) -> (
+	fd: ^Font_Data,
+	fs: ^fontstash.FontContext,
+	m: Transform,
+	scale: f32,
+	ok: bool,
+) {
 	if int(font) <= 0 || int(font) >= len(text_state.fonts) {
 		return
 	}
-
-	fd := &text_state.fonts[int(font)]
-	fs := &text_state.fs
+	fd = &text_state.fonts[int(font)]
+	fs = &text_state.fs
 
 	// Map drawing units to target pixels and rasterise at that scale.
-	m := _units_to_pixels()
-	scale := math.sqrt(abs(m.a * m.d - m.b * m.c))
+	m = _units_to_pixels()
+	scale = math.sqrt(abs(m.a * m.d - m.b * m.c))
 	if scale <= 0 {
 		return
 	}
@@ -123,7 +146,33 @@ draw_text_ex :: proc(font: Font, text: string, pos: Vec2, size: f32, color: Colo
 
 	// Sync atlas to GPU before drawing.
 	_update_font(fd)
+	return fd, fs, m, scale, true
+}
 
+// What _draw_line needs to draw part of a longer text: the characters
+// before `first_rune` are drawn, the rest hidden, and each glyph takes the
+// colour of the span its byte (offset by `byte_base`) falls in.
+@(private = "file")
+Line_Style :: struct {
+	shown:     int, // draw runes below this index; < 0: all
+	rune_base: int, // the index of the line's first rune in the whole text
+	byte_base: int, // the line's first byte in the whole text
+	spans:     []Text_Span,
+}
+
+// Draw one line of text (no line breaks) with fontstash already set up by
+// _begin_text.
+@(private = "file")
+_draw_line :: proc(
+	fd: ^Font_Data,
+	fs: ^fontstash.FontContext,
+	text: string,
+	pos: Vec2,
+	m: Transform,
+	scale: f32,
+	color: Color,
+	style: Line_Style = {shown = -1},
+) {
 	// Axis aligned: lay the glyphs out in target pixels from a whole-pixel
 	// origin (fontstash places each glyph on whole pixels from there), then
 	// map the quads back to drawing units. Otherwise lay out in drawing
@@ -138,10 +187,20 @@ draw_text_ex :: proc(font: Font, text: string, pos: Vec2, size: f32, color: Colo
 
 	iter := fontstash.TextIterInit(fs, origin.x, origin.y, text)
 	quad: fontstash.Quad
+	index := style.rune_base
 
 	for fontstash.TextIterNext(fs, &iter, &quad) {
 		// After iterating, new glyphs may have been rasterized.
 		_update_font(fd)
+
+		this := index
+		index += 1
+		if style.shown >= 0 && this >= style.shown {break}
+		c := color
+		at := style.byte_base + iter.str
+		for sp in style.spans {
+			if at >= sp.start && at < sp.end {c = sp.color}
+		}
 
 		// Build UV coordinates (already normalized 0-1 from fontstash).
 		uv := [4][2]f32 {
@@ -163,7 +222,7 @@ draw_text_ex :: proc(font: Font, text: string, pos: Vec2, size: f32, color: Colo
 			dst.y = (quad.y0 - m.ty) / m.d
 		}
 
-		emit_quad(dst, uv, fd.atlas.handle, color)
+		emit_quad(dst, uv, fd.atlas.handle, c)
 	}
 }
 
@@ -268,6 +327,207 @@ _units_to_pixels :: proc() -> Transform {
 		m = transform_mul(m, view)
 	}
 	return transform_mul(m, get_transform())
+}
+
+// ---- Boxed text: wrapping, alignment, colour spans, a typewriter ----
+
+Text_Align :: enum u8 {
+	Left,
+	Center,
+	Right,
+}
+
+// How draw_text_boxed lays text out. The zero value is one left-aligned
+// line per \n, as draw_text would draw each.
+Text_Box :: struct {
+	width:    f32, // wrap at this many drawing units (between words); 0: break only at \n
+	align:    Text_Align, // each line within `width`, or within the widest line when width is 0
+	line_gap: f32, // extra drawing units between lines
+}
+
+// A colour for the bytes start ..< end of a text (later spans win).
+Text_Span :: struct {
+	start, end: int,
+	color:      Color,
+}
+
+@(private = "file")
+Text_Line :: struct {
+	start, end: int, // bytes of the text, trailing spaces left out
+	width:      f32, // in the pixels fontstash was sized for
+}
+
+// Break `text` into lines no wider than `width` pixels (fontstash already
+// sized), at spaces and at \n. A word wider than the box gets a line of its
+// own. The break is decided on the whole text, so revealing it a character
+// at a time never moves a word to another line.
+@(private = "file")
+_wrap_lines :: proc(fs: ^fontstash.FontContext, text: string, width: f32) -> [dynamic]Text_Line {
+	lines := make([dynamic]Text_Line, context.temp_allocator)
+	measure :: proc(fs: ^fontstash.FontContext, s: string) -> f32 {
+		return fontstash.TextBounds(fs, s)
+	}
+	para_start := 0
+	for para_start <= len(text) {
+		para_end := para_start
+		for para_end < len(text) && text[para_end] != '\n' {para_end += 1}
+		start := para_start
+		fit_end := -1 // end of the last word that fits on the line so far
+		i := start
+		for i <= para_end {
+			if i < para_end && text[i] != ' ' {i += 1; continue}
+			// a word ends at i (a space or the paragraph's end)
+			if i > start && text[i - 1] != ' ' {
+				if width <= 0 || fit_end < 0 || measure(fs, text[start:i]) <= width {
+					fit_end = i
+				} else {
+					append(&lines, Text_Line{start, fit_end, measure(fs, text[start:fit_end])})
+					start = fit_end
+					for start < i && text[start] == ' ' {start += 1}
+					fit_end = i
+				}
+			}
+			i += 1
+		}
+		end := fit_end if fit_end >= 0 else start
+		append(&lines, Text_Line{start, end, measure(fs, text[start:end])})
+		para_start = para_end + 1
+	}
+	return lines
+}
+
+// Draw text wrapped and aligned in a box whose top-left is `pos`. With
+// `shown` >= 0 only the first `shown` characters (runes, spaces and line
+// breaks included) are drawn, for a typewriter: the lines are those of the
+// whole text, so nothing moves as more is shown. `spans` colour parts of it.
+draw_text_boxed :: proc(
+	text: string,
+	pos: Vec2,
+	size: f32,
+	box: Text_Box,
+	color: Color = WHITE,
+	shown := -1,
+	spans: []Text_Span = nil,
+) {
+	draw_text_boxed_ex(get_default_font(), text, pos, size, box, color, shown, spans)
+}
+
+draw_text_boxed_ex :: proc(
+	font: Font,
+	text: string,
+	pos: Vec2,
+	size: f32,
+	box: Text_Box,
+	color: Color = WHITE,
+	shown := -1,
+	spans: []Text_Span = nil,
+) {
+	fd, fs, m, scale, ok := _begin_text(font, size)
+	if !ok {return}
+	lines := _wrap_lines(fs, text, box.width * scale)
+	_, _, line_h := fontstash.VerticalMetrics(fs)
+	step := line_h / scale + box.line_gap
+	widest: f32
+	for l in lines {widest = max(widest, l.width)}
+	room := box.width if box.width > 0 else widest / scale
+
+	rune_base, byte_at := 0, 0
+	for l, row in lines {
+		rune_base += utf8.rune_count_in_string(text[byte_at:l.start])
+		byte_at = l.start
+		if shown >= 0 && rune_base >= shown {break}
+		x := pos.x
+		switch box.align {
+		case .Left:
+		case .Center:
+			x += (room - l.width / scale) / 2
+		case .Right:
+			x += room - l.width / scale
+		}
+		style := Line_Style {
+			shown     = shown,
+			rune_base = rune_base,
+			byte_base = l.start,
+			spans     = spans,
+		}
+		_draw_line(
+			fd,
+			fs,
+			text[l.start:l.end],
+			{x, pos.y + f32(row) * step},
+			m,
+			scale,
+			color,
+			style,
+		)
+	}
+}
+
+// The size draw_text_boxed covers: the widest line by the lines' height
+// (and the gaps between them). Measured at the screen's pixel density,
+// like measure_text.
+measure_text_boxed :: proc(text: string, size: f32, box: Text_Box) -> Vec2 {
+	return measure_text_boxed_ex(get_default_font(), text, size, box)
+}
+
+measure_text_boxed_ex :: proc(font: Font, text: string, size: f32, box: Text_Box) -> Vec2 {
+	if int(font) <= 0 || int(font) >= len(text_state.fonts) {
+		return {}
+	}
+	fd := &text_state.fonts[int(font)]
+	fs := &text_state.fs
+	density := _screen_density()
+	fontstash.SetFont(fs, fd.fs_font)
+	fontstash.SetSize(fs, size * density)
+	lines := _wrap_lines(fs, text, box.width * density)
+	_, _, line_h := fontstash.VerticalMetrics(fs)
+	widest: f32
+	for l in lines {widest = max(widest, l.width)}
+	n := f32(len(lines))
+	return {widest / density, n * line_h / density + (n - 1) * box.line_gap}
+}
+
+// The size at which a pixel font (one whose outlines all lie on a square
+// grid, such as Micro 5 or Press Start 2P) draws exactly one font pixel per
+// target pixel; ok is false for a smooth font. Whole multiples of it are
+// exact too; other sizes blur or drop pixels. The number is what the text
+// procs take as `size` (fontstash sizes a font by its ascent less its
+// descent, not its em), so it is not always the design's nominal size.
+get_font_pixel_size :: proc(font: Font) -> (size: f32, ok: bool) {
+	if int(font) <= 0 || int(font) >= len(text_state.fonts) {
+		return
+	}
+	fd := &text_state.fonts[int(font)]
+	info := &text_state.fs.fonts[fd.fs_font].info
+
+	gcd :: proc(x, y: int) -> int {
+		a, b := abs(x), abs(y)
+		for b != 0 {a, b = b, a % b}
+		return a
+	}
+	unit := 0
+	for cp in "AHMWagmox0@%" {
+		verts: [^]stbtt.vertex
+		n := int(stbtt.GetCodepointShape(info, cp, &verts))
+		if n <= 0 {continue}
+		defer stbtt.FreeShape(info, verts)
+		for v in verts[:n] {
+			if v.type != u8(stbtt.vmove.vmove) && v.type != u8(stbtt.vmove.vline) {
+				return // a curve: not a pixel font
+			}
+			unit = gcd(gcd(unit, int(v.x)), int(v.y))
+		}
+		advance, lsb: c.int
+		stbtt.GetCodepointHMetrics(info, cp, &advance, &lsb)
+		unit = gcd(unit, int(advance))
+	}
+	ascent, descent, gap: c.int
+	stbtt.GetFontVMetrics(info, &ascent, &descent, &gap)
+	if unit <= 0 {return}
+	em := int(ascent - descent)
+	pixels := f32(em) / f32(unit)
+	if pixels < 4 || pixels > 64 {return} 	// a grid that fine is just a smooth font's units
+	return pixels, true
 }
 
 // Vertical metrics of a font at a given size, in pixels. draw_text places
