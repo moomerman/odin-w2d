@@ -63,6 +63,11 @@ tests := []Test {
 	{name = "invalid_render_target", run = test_invalid_render_target},
 	{name = "text_draws", run = test_text_draws},
 	{name = "text_pixel_aligned", run = test_text_pixel_aligned},
+	{name = "text_boxed_wraps", run = test_text_boxed_wraps},
+	{name = "text_boxed_align", run = test_text_boxed_align},
+	{name = "text_boxed_typewriter", run = test_text_boxed_typewriter},
+	{name = "text_boxed_spans", run = test_text_boxed_spans},
+	{name = "text_pixel_font", run = test_text_pixel_font},
 	{name = "input_injection", run = test_input_injection},
 	{name = "text_input", run = test_text_input},
 	{name = "clipboard", run = test_clipboard},
@@ -749,6 +754,216 @@ test_text_draws :: proc(step: int) -> bool {
 	}
 	expect(lit > 50, "glyph pixels inside the measured box")
 	expect_color(at(s, 20 + size.x + 30, 40), w.BLACK, "nothing right of the text")
+	return true
+}
+
+// Micro 5, a pixel font (SIL OFL, fonts/OFL-Micro5.txt): its outlines lie on a
+// 150-unit grid, 11 grid squares from descent to ascent.
+micro5: w.Font
+
+micro5_font :: proc() -> w.Font {
+	if micro5 == 0 {micro5 = w.load_font(#load("../../fonts/Micro5-Regular.ttf"))}
+	return micro5
+}
+
+// Text drawn into a fresh render texture of w x h (units are its pixels,
+// whatever the screen's scale), read back. The texture is gone after.
+draw_in_texture :: proc(width, height: int, draw: proc()) -> (pixels: []u8, ok: bool) {
+	rt := w.create_render_texture(width, height)
+	defer w.destroy_render_texture(&rt)
+	w.set_render_texture(rt, w.BLANK)
+	draw()
+	w.reset_render_texture()
+	pixels, _, _, ok = w.read_render_texture(rt, context.temp_allocator)
+	return
+}
+
+// The rows that have ink (alpha over `min_alpha`), as runs of consecutive
+// rows: one per line of text. And the rightmost inked column.
+Ink :: struct {
+	lines:     int,
+	left:      int,
+	right:     int,
+	first_row: int,
+}
+
+ink_of :: proc(pixels: []u8, width, height: int, min_alpha: u8 = 60) -> Ink {
+	ink := Ink {
+		left      = width,
+		right     = -1,
+		first_row = -1,
+	}
+	in_line := false
+	for y in 0 ..< height {
+		row := false
+		for x in 0 ..< width {
+			if pixels[(y * width + x) * 4 + 3] > min_alpha {
+				row = true
+				ink.left = min(ink.left, x)
+				ink.right = max(ink.right, x)
+			}
+		}
+		if row && ink.first_row < 0 {ink.first_row = y}
+		if row && !in_line {ink.lines += 1}
+		in_line = row
+	}
+	return ink
+}
+
+TB_W :: 320
+TB_H :: 160
+LONG :: "The door to the crypt is north of the well, past the old mill by the river."
+
+// Text wider than the box wraps between words: several lines, none
+// wider than the box, and measure_text_boxed agrees with what was drawn.
+test_text_boxed_wraps :: proc(step: int) -> bool {
+	pixels, ok := draw_in_texture(TB_W, TB_H, proc() {
+		w.draw_text_boxed(LONG, {10, 10}, 16, {width = 150})
+	})
+	expect(ok, "read the render texture")
+	if !ok {return true}
+	ink := ink_of(pixels, TB_W, TB_H)
+	expect(ink.lines >= 3, fmt.tprintf("wrapped into several lines (got %d)", ink.lines))
+	expect(ink.right < 10 + 150, fmt.tprintf("no line past the box (ink to %d)", ink.right))
+	one_line := w.measure_text(LONG, 16)
+	size := w.measure_text_boxed(LONG, 16, {width = 150})
+	expect(size.x <= 150 && size.x > 100, fmt.tprintf("measured width fits the box (%v)", size.x))
+	expect(
+		abs(size.y - f32(ink.lines) * one_line.y) < 1,
+		fmt.tprintf("measured height is %d lines (%v, line %v)", ink.lines, size.y, one_line.y),
+	)
+	// A line break starts a new line even with no width.
+	pixels2, _ := draw_in_texture(TB_W, TB_H, proc() {
+			w.draw_text_boxed("one\ntwo\n\nfour", {10, 10}, 16, {})
+		})
+	expect(ink_of(pixels2, TB_W, TB_H).lines == 3, "three inked lines for one\\ntwo\\n\\nfour")
+	gap :=
+		w.measure_text_boxed("a\nb", 16, {line_gap = 5}).y - w.measure_text_boxed("a\nb", 16, {}).y
+	expect(abs(gap - 5) < 0.01, "line_gap adds space between lines")
+	return true
+}
+
+// Centre and right alignment place each line within the box.
+test_text_boxed_align :: proc(step: int) -> bool {
+	right, ok := draw_in_texture(TB_W, TB_H, proc() {
+		w.draw_text_boxed("Hi\nHello there", {10, 10}, 16, {width = 200, align = .Right})
+	})
+	expect(ok, "read the render texture")
+	if !ok {return true}
+	r := ink_of(right, TB_W, TB_H)
+	expect(
+		r.right >= 10 + 200 - 4 && r.right < 10 + 200,
+		fmt.tprintf("right-aligned ink ends at the box's edge (%d)", r.right),
+	)
+	centre, _ := draw_in_texture(TB_W, TB_H, proc() {
+			w.draw_text_boxed("Hello", {10, 10}, 16, {width = 200, align = .Center})
+		})
+	c := ink_of(centre, TB_W, TB_H)
+	mid := f32(c.left + c.right) / 2
+	expect(abs(mid - 110) < 3, fmt.tprintf("centred ink is centred in the box (%v)", mid))
+	return true
+}
+
+// Showing the first n characters draws exactly what the whole text draws
+// there, on the same lines: a word being typed never jumps to the next one.
+test_text_boxed_typewriter :: proc(step: int) -> bool {
+	full, ok := draw_in_texture(TB_W, TB_H, proc() {
+		w.draw_text_boxed(LONG, {10, 10}, 16, {width = 150})
+	})
+	part, _ := draw_in_texture(TB_W, TB_H, proc() {
+		w.draw_text_boxed(LONG, {10, 10}, 16, {width = 150}, shown = 30)
+	})
+	none, _ := draw_in_texture(TB_W, TB_H, proc() {
+		w.draw_text_boxed(LONG, {10, 10}, 16, {width = 150}, shown = 0)
+	})
+	expect(ok, "read the render textures")
+	if !ok {return true}
+	lit_part, lit_full, moved := 0, 0, 0
+	for i := 3; i < len(full); i += 4 {
+		if full[i] > 0 {lit_full += 1}
+		if part[i] > 0 {
+			lit_part += 1
+			if part[i] != full[i] {moved += 1}
+		}
+	}
+	expect(
+		lit_part > 50 && lit_part < lit_full / 2,
+		fmt.tprintf("some of the text shows (%d of %d)", lit_part, lit_full),
+	)
+	expect(
+		moved == 0,
+		fmt.tprintf("what shows is where the full text has it (%d pixels differ)", moved),
+	)
+	expect(ink_of(none, TB_W, TB_H).lines == 0, "shown = 0 draws nothing")
+	return true
+}
+
+// A span colours its bytes; the rest keeps the text's colour.
+test_text_boxed_spans :: proc(step: int) -> bool {
+	pixels, ok := draw_in_texture(TB_W, TB_H, proc() {
+		spans := []w.Text_Span{{start = 5, end = 9, color = {255, 0, 0, 255}}}
+		w.draw_text_boxed("Take this key", {10, 10}, 24, {}, w.WHITE, spans = spans)
+	})
+	expect(ok, "read the render texture")
+	if !ok {return true}
+	head := w.measure_text("Take ", 24).x
+	tail := w.measure_text("Take this", 24).x
+	red, white_in_span, red_outside := 0, 0, 0
+	for y in 0 ..< TB_H {
+		for x in 0 ..< TB_W {
+			p := pixels[(y * TB_W + x) * 4:]
+			if p[3] < 250 {continue}
+			fx := f32(x - 10)
+			in_span := fx > head + 1 && fx < tail - 1
+			is_red := p[0] > 200 && p[1] < 40
+			if is_red && in_span {red += 1}
+			if is_red && !in_span && (fx < head - 1 || fx > tail + 1) {red_outside += 1}
+			if !is_red && in_span {white_in_span += 1}
+		}
+	}
+	expect(red > 20, "the span's word is red")
+	expect(white_in_span == 0, "nothing else in the span's word")
+	expect(red_outside == 0, "no red outside the span")
+	return true
+}
+
+// A pixel font at its pixel size (or a whole multiple) lands every glyph
+// edge on a target pixel: coverage is all or nothing, no grey edges. A
+// smooth font has no pixel size.
+test_text_pixel_font :: proc(step: int) -> bool {
+	size, ok := w.get_font_pixel_size(micro5_font())
+	expect(ok && size == 11, fmt.tprintf("Micro 5's pixel size is 11 (got %v, %v)", size, ok))
+	_, smooth := w.get_font_pixel_size(w.get_default_font())
+	expect(!smooth, "Roboto is not a pixel font")
+	for k in 1 ..= 3 {
+		@(static) kk: int
+		kk = k
+		pixels, read := draw_in_texture(TB_W, TB_H, proc() {
+			w.draw_text_boxed_ex(micro5_font(), LONG, {3, 4}, 11 * f32(kk), {width = 300})
+		})
+		expect(read, "read the render texture")
+		if !read {continue}
+		lit, grey := 0, 0
+		for i := 3; i < len(pixels); i += 4 {
+			if pixels[i] == 255 {lit += 1} else if pixels[i] != 0 {grey += 1}
+		}
+		expect(lit > 100, "the pixel font drew")
+		expect(
+			grey == 0,
+			fmt.tprintf("no partly covered pixels at size %d (%d grey)", 11 * k, grey),
+		)
+	}
+	// On the screen, at its scale (2x: rasterised at 22), still all or nothing.
+	w.draw_text_boxed_ex(micro5_font(), "Old Key", {20.4, 20.6}, 11, {})
+	s := snap()
+	grey := 0
+	for i := 0; i < len(s.pixels); i += 4 {
+		if s.pixels[i] != 0 && s.pixels[i] != 255 {grey += 1}
+	}
+	expect(
+		grey == 0 || scale != math.floor(scale),
+		fmt.tprintf("no grey pixels on screen at scale %v (%d)", scale, grey),
+	)
 	return true
 }
 

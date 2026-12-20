@@ -77,12 +77,9 @@ Add:
 
 ### Text layout
 
-`measure_text` and `get_font_metrics` exist, but every centred or wrapped
-label is still caller code.
+Wrapping, alignment, colour spans and a typewriter limit are in
+`draw_text_boxed`. Still caller code:
 
-- Alignment (left/centre/right) on a `draw_text_aligned` or a param.
-- Wrapped/bounded text (`draw_text_boxed(text, rect, ...)`) with a matching
-  measure.
 - Baseline-positioned drawing built on `get_font_metrics`.
 - Letter spacing (HUD labels).
 - Variable fonts render only their default instance: a weight parameter or a
