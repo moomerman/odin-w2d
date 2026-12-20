@@ -98,6 +98,13 @@ System_Cursor :: enum {
     Move, Not_Allowed,
 }
 
+Cursor :: struct {
+    handle:       Cursor_Handle, // 0: no cursor
+    width:        int, // after scaling
+    height:       int,
+    hot_x, hot_y: int, // after scaling
+}
+
 Audio_Source :: distinct u64
 Audio_Instance :: distinct u64
 Audio_Bus :: distinct u64
@@ -748,11 +755,32 @@ inject_scroll :: proc(delta: Vec2, momentum := false) // momentum: OS inertia, l
 ## Input - Cursor
 
 ```odin
-show_cursor :: proc()
+show_cursor :: proc() // shows the cursor set last, system or custom
 hide_cursor :: proc()
-set_cursor :: proc(cursor: System_Cursor)
+set_cursor :: proc{set_system_cursor, set_cursor_image} // w.set_cursor(.Pointer), w.set_cursor(sword)
+set_system_cursor :: proc(cursor: System_Cursor)
+set_cursor_image :: proc(cursor: Cursor) // a zero Cursor changes nothing
+
+// Custom OS cursors: made once, then shown with set_cursor as often as you
+// like. RGBA8 pixels, as load_texture takes. hot_x, hot_y: the pixel that is
+// the pointer's position. scale: each pixel as a scale x scale block, for
+// pixel art (the hot spot moves to its block's middle). The OS shows one
+// image pixel per point (2x2 on a Retina display); 32x32 is safe
+// everywhere, and browsers ignore cursors over 128x128. A zero Cursor
+// (handle 0) if the platform refused it.
+create_cursor :: proc(pixels: []u8, width, height: int, hot_x := 0, hot_y := 0, scale := 1) -> Cursor
+load_cursor :: proc(bytes: []u8, hot_x := 0, hot_y := 0, scale := 1) -> Cursor // PNG/BMP/TGA
+load_cursor_from_file :: proc(path: string, hot_x := 0, hot_y := 0, scale := 1) -> Cursor
+destroy_cursor :: proc(cursor: ^Cursor) // the Default shows if it was shown
+
+// Make and show in one call, for a cursor set once: each call frees the
+// cursor the last call made.
 set_custom_cursor :: proc(pixels: []u8, width, height: int, hot_x: int = 0, hot_y: int = 0)
 ```
+
+In tests, `backend.headless_cursor_state()` says which cursor the headless
+window shows, and `backend.headless_cursor_image(handle)` gives a custom
+cursor's pixels and hot spot as the window got them.
 
 ## Audio - Lifecycle
 

@@ -115,7 +115,10 @@ gamepad_button_went_down/went_up/is_held(pad, button) -> bool
 get_gamepad_axis(pad, axis) -> f32
 inject_key / inject_mouse_move / inject_mouse_button / inject_scroll
 show_cursor() / hide_cursor()
-set_cursor(system_cursor)
+set_cursor(system_cursor or cursor)
+create_cursor(pixels, width, height, hot_x, hot_y, scale) -> Cursor
+load_cursor_from_file(path, hot_x, hot_y, scale) -> Cursor
+destroy_cursor(&cursor)
 set_custom_cursor(pixels, width, height, hot_x, hot_y)
 ```
 
@@ -153,6 +156,7 @@ destroy_shader(&shader)
 | `examples/texture` | PNG loading, raw pixel textures, sprite sheets |
 | `examples/keyboard` | WASD movement, key states |
 | `examples/mouse` | Cursor tracking, system/custom cursors, click detection |
+| `examples/cursors` | Pixel-art cursors made in code with `create_cursor`, scaled, switched on hover |
 | `examples/gamepad` | Sticks, buttons, triggers, hot-plug and rumble |
 | `examples/text` | Font loading, measurement, outlined text |
 | `examples/slug-text` | GPU Bézier text (Slug) beside the built-in text |

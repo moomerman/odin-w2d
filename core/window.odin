@@ -2,6 +2,9 @@ package core
 
 import "base:runtime"
 
+// A custom cursor kept by the window backend. 0 is no cursor.
+Cursor_Handle :: distinct u32
+
 Window_Mode :: enum {
 	Windowed, // Resizable window with title bar
 	Windowed_Fixed, // Non-resizable window with title bar
@@ -37,10 +40,18 @@ Window_Backend :: struct {
 	// Return buffered input events since the last call, then clear the buffer.
 	get_events:           proc() -> []Event,
 
-	// Cursor control.
+	// Cursor control. Showing the cursor again shows whichever one was set
+	// last, system or custom.
 	set_cursor_visible:   proc(visible: bool),
 	set_system_cursor:    proc(cursor: System_Cursor),
-	set_custom_cursor:    proc(pixels: []u8, width, height, hot_x, hot_y: int),
+
+	// Custom cursors: made once from straight-alpha RGBA8 (row 0 at the
+	// top) and kept by the backend until destroyed, so switching between
+	// them costs nothing. create_cursor returns 0 if the platform refused
+	// the image. Destroying the cursor being shown goes back to Default.
+	create_cursor:        proc(pixels: []u8, width, height, hot_x, hot_y: int) -> Cursor_Handle,
+	set_custom_cursor:    proc(cursor: Cursor_Handle),
+	destroy_cursor:       proc(cursor: Cursor_Handle),
 
 	// Window mode control.
 	set_window_mode:      proc(mode: Window_Mode),

@@ -31,3 +31,20 @@ headless_resize :: proc(width, height: int) {
 headless_push_event :: proc(event: core.Event) {
 	window_null.push_event(event)
 }
+
+// The headless window's cursor: visible or not, and the system shape or
+// custom cursor set last. For tests of cursor code.
+headless_cursor_state :: proc() -> window_null.Cursor_State {
+	return window_null.cursor_state()
+}
+
+// A custom cursor's image as the headless window was given it (after
+// scaling, with its hot spot), while it lives.
+headless_cursor_image :: proc(
+	handle: core.Cursor_Handle,
+) -> (
+	image: window_null.Cursor_Image,
+	ok: bool,
+) {
+	return window_null.cursor_image(handle)
+}

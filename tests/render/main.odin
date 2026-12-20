@@ -24,7 +24,9 @@ import "core:strconv"
 import "core:strings"
 
 import w "../.."
+import "../../backend"
 import "../../core"
+import window_null "../../window/null"
 
 WIDTH :: 640
 HEIGHT :: 360
@@ -71,6 +73,7 @@ tests := []Test {
 	{name = "input_injection", run = test_input_injection},
 	{name = "text_input", run = test_text_input},
 	{name = "clipboard", run = test_clipboard},
+	{name = "cursors", run = test_cursors},
 	{name = "scroll_units", run = test_scroll_units},
 	{name = "resize", run = test_resize, between = between_resize},
 	{name = "sampling_linear_filter", run = test_sampling_linear_filter},
@@ -1103,6 +1106,93 @@ test_clipboard :: proc(_: int) -> bool {
 	expect(w.get_clipboard_text() == "local x = 1\n-- é €", "what is set is got back")
 	w.set_clipboard_text("")
 	expect(w.get_clipboard_text() == "", "and it can be emptied")
+	return true
+}
+
+// Cursors: system shapes, custom cursors made once and switched between,
+// scaled pixel art and its hot spot, hiding, and destroying the one shown.
+test_cursors :: proc(_: int) -> bool {
+	state := backend.headless_cursor_state()
+	expect(
+		state.visible && state.custom == 0 && state.system == .Default,
+		"the default cursor to start",
+	)
+
+	w.set_cursor(.Pointer)
+	expect(backend.headless_cursor_state().system == .Pointer, "a system shape is shown")
+
+	// A 2x2 picture: red, green / blue, clear. Hot spot on the blue pixel.
+	pixels := [2 * 2 * 4]u8{255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 0, 0, 0, 0}
+	arrow := w.create_cursor(pixels[:], 2, 2, 0, 1)
+	big := w.create_cursor(pixels[:], 2, 2, 1, 1, scale = 3)
+	expect(
+		arrow.handle != 0 && big.handle != 0 && arrow.handle != big.handle,
+		"two cursors are made",
+	)
+	expect(arrow.width == 2 && arrow.hot_x == 0 && arrow.hot_y == 1, "the hot spot as given")
+	expect(
+		big.width == 6 && big.height == 6 && big.hot_x == 4 && big.hot_y == 4,
+		"scale 3: 6x6, hot spot in the middle of its block, 4,4",
+	)
+	expect(backend.headless_cursor_state().system == .Pointer, "making a cursor does not show it")
+
+	img, ok := backend.headless_cursor_image(big.handle)
+	expect(
+		ok && img.width == 6 && img.height == 6 && img.hot_x == 4 && img.hot_y == 4,
+		"the window gets the scaled image",
+	)
+	if ok {
+		px :: proc(img: window_null.Cursor_Image, x, y: int) -> [4]u8 {
+			i := (y * img.width + x) * 4
+			return {img.pixels[i], img.pixels[i + 1], img.pixels[i + 2], img.pixels[i + 3]}
+		}
+		expect(px(img, 2, 2) == {255, 0, 0, 255}, "the top-left 3x3 block is red")
+		expect(px(img, 3, 0) == {0, 255, 0, 255}, "the top-right block is green")
+		expect(px(img, 0, 3) == {0, 0, 255, 255}, "the bottom-left block is blue")
+		expect(px(img, 5, 5) == {0, 0, 0, 0}, "the bottom-right block is clear")
+	}
+
+	w.set_cursor(arrow)
+	expect(backend.headless_cursor_state().custom == arrow.handle, "a custom cursor is shown")
+	w.set_cursor(big)
+	expect(backend.headless_cursor_state().custom == big.handle, "and another, by switching")
+	w.hide_cursor()
+	expect(!backend.headless_cursor_state().visible, "hidden")
+	w.show_cursor()
+	state = backend.headless_cursor_state()
+	expect(state.visible && state.custom == big.handle, "shown again: still the custom cursor")
+
+	w.destroy_cursor(&arrow)
+	expect(arrow.handle == 0, "destroy_cursor zeroes the Cursor")
+	expect(
+		backend.headless_cursor_state().custom == big.handle,
+		"destroying another cursor leaves this one",
+	)
+	w.set_cursor(arrow)
+	expect(
+		backend.headless_cursor_state().custom == big.handle,
+		"setting a destroyed cursor changes nothing",
+	)
+	w.destroy_cursor(&big)
+	state = backend.headless_cursor_state()
+	expect(
+		state.custom == 0 && state.system == .Default,
+		"destroying the cursor shown goes back to Default",
+	)
+
+	bad := w.create_cursor(pixels[:], 4, 4)
+	expect(bad.handle == 0, "too few pixels for the size makes no cursor")
+
+	// set_custom_cursor: made and shown in one call; the next call frees it.
+	w.set_custom_cursor(pixels[:], 2, 2, 1, 0)
+	first := backend.headless_cursor_state().custom
+	expect(first != 0, "set_custom_cursor shows a cursor")
+	w.set_custom_cursor(pixels[:], 2, 2)
+	second := backend.headless_cursor_state().custom
+	_, first_lives := backend.headless_cursor_image(first)
+	expect(second != 0 && !first_lives, "the next one replaces it and frees it")
+
+	w.set_cursor(.Default)
 	return true
 }
 

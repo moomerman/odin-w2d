@@ -28,7 +28,9 @@ backend :: proc() -> core.Window_Backend {
 		get_events = js_get_events,
 		set_cursor_visible = js_set_cursor_visible,
 		set_system_cursor = js_set_system_cursor,
+		create_cursor = js_create_cursor,
 		set_custom_cursor = js_set_custom_cursor,
+		destroy_cursor = js_destroy_cursor,
 		set_window_mode = js_set_window_mode,
 		get_clipboard = js_get_clipboard,
 		set_clipboard = js_set_clipboard,
@@ -63,6 +65,10 @@ js_shutdown :: proc() {
 
 	js.remove_window_event_listener(.Key_Down, nil, js_key_callback)
 	js.remove_window_event_listener(.Key_Up, nil, js_key_callback)
+
+	js.evaluate(`window.w2dCursors = {};`)
+	delete(cursor_state.live)
+	cursor_state = {}
 }
 
 @(private = "file")
@@ -169,59 +175,120 @@ js_key_callback :: proc(e: js.Event) {
 	}
 }
 
+// The canvas's CSS cursor comes from three things kept here: whether the
+// cursor is hidden, the system shape set last, and the custom cursor set
+// last (0: none, the system shape shows). A custom cursor's CSS value (its
+// image as a data URL, and its hot spot) is made once, when the cursor is
+// created, and kept in the page's `w2dCursors` table by handle.
+@(private = "file")
+cursor_state: struct {
+	hidden:      bool,
+	system:      core.System_Cursor,
+	custom:      core.Cursor_Handle,
+	next_handle: core.Cursor_Handle,
+	live:        map[core.Cursor_Handle]struct{},
+}
+
 @(private = "file")
 js_set_cursor_visible :: proc(visible: bool) {
-	if visible {
-		js.evaluate(`document.getElementById("wgpu-canvas").style.cursor = "default";`)
-	} else {
-		js.evaluate(`document.getElementById("wgpu-canvas").style.cursor = "none";`)
-	}
+	cursor_state.hidden = !visible
+	apply_cursor()
 }
 
 @(private = "file")
 js_set_system_cursor :: proc(cursor: core.System_Cursor) {
-	css_value: string
-	switch cursor {
-	case .Default:
-		css_value = "default"
-	case .Text:
-		css_value = "text"
-	case .Crosshair:
-		css_value = "crosshair"
-	case .Pointer:
-		css_value = "pointer"
-	case .Resize_EW:
-		css_value = "ew-resize"
-	case .Resize_NS:
-		css_value = "ns-resize"
-	case .Resize_NWSE:
-		css_value = "nwse-resize"
-	case .Resize_NESW:
-		css_value = "nesw-resize"
-	case .Move:
-		css_value = "move"
-	case .Not_Allowed:
-		css_value = "not-allowed"
-	}
-	js.evaluate(
-		fmt.tprintf(`document.getElementById("wgpu-canvas").style.cursor = "%s";`, css_value),
-	)
+	cursor_state.system = cursor
+	cursor_state.custom = 0
+	apply_cursor()
 }
 
 @(private = "file")
-js_set_custom_cursor :: proc(pixels: []u8, width, height, hot_x, hot_y: int) {
-	b64 := base64.encode(pixels)
+js_create_cursor :: proc(pixels: []u8, width, height, hot_x, hot_y: int) -> core.Cursor_Handle {
+	if width <= 0 || height <= 0 || len(pixels) < width * height * 4 {return 0}
+	b64 := base64.encode(pixels[:width * height * 4])
 	defer delete(b64)
+	cursor_state.next_handle += 1
+	handle := cursor_state.next_handle
 	js.evaluate(
 		fmt.tprintf(
-			`(function(){{var w=%d,h=%d,hx=%d,hy=%d;var b=atob("%s");var a=new Uint8ClampedArray(b.length);for(var i=0;i<b.length;i++)a[i]=b.charCodeAt(i);var c=document.createElement("canvas");c.width=w;c.height=h;var ctx=c.getContext("2d");ctx.putImageData(new ImageData(a,w,h),0,0);document.getElementById("wgpu-canvas").style.cursor="url("+c.toDataURL()+") "+hx+" "+hy+", auto";}})();`,
+			`(function(){{var w=%d,h=%d,hx=%d,hy=%d;var b=atob("%s");var a=new Uint8ClampedArray(b.length);for(var i=0;i<b.length;i++)a[i]=b.charCodeAt(i);var c=document.createElement("canvas");c.width=w;c.height=h;c.getContext("2d").putImageData(new ImageData(a,w,h),0,0);(window.w2dCursors=window.w2dCursors||{{}})[%d]="url("+c.toDataURL()+") "+hx+" "+hy+", auto";}})();`,
 			width,
 			height,
 			hot_x,
 			hot_y,
 			b64,
+			handle,
 		),
 	)
+	cursor_state.live[handle] = {}
+	return handle
+}
+
+@(private = "file")
+js_set_custom_cursor :: proc(handle: core.Cursor_Handle) {
+	if handle not_in cursor_state.live {return}
+	cursor_state.custom = handle
+	apply_cursor()
+}
+
+@(private = "file")
+js_destroy_cursor :: proc(handle: core.Cursor_Handle) {
+	if handle not_in cursor_state.live {return}
+	delete_key(&cursor_state.live, handle)
+	js.evaluate(fmt.tprintf(`if(window.w2dCursors)delete window.w2dCursors[%d];`, handle))
+	if cursor_state.custom == handle {
+		cursor_state.custom = 0
+		cursor_state.system = .Default
+		apply_cursor()
+	}
+}
+
+@(private = "file")
+apply_cursor :: proc() {
+	if cursor_state.hidden {
+		js.evaluate(`document.getElementById("wgpu-canvas").style.cursor = "none";`)
+	} else if cursor_state.custom != 0 {
+		js.evaluate(
+			fmt.tprintf(
+				`document.getElementById("wgpu-canvas").style.cursor = window.w2dCursors[%d];`,
+				cursor_state.custom,
+			),
+		)
+	} else {
+		js.evaluate(
+			fmt.tprintf(
+				`document.getElementById("wgpu-canvas").style.cursor = "%s";`,
+				system_cursor_css(cursor_state.system),
+			),
+		)
+	}
+}
+
+@(private = "file")
+system_cursor_css :: proc(cursor: core.System_Cursor) -> string {
+	switch cursor {
+	case .Default:
+		return "default"
+	case .Text:
+		return "text"
+	case .Crosshair:
+		return "crosshair"
+	case .Pointer:
+		return "pointer"
+	case .Resize_EW:
+		return "ew-resize"
+	case .Resize_NS:
+		return "ns-resize"
+	case .Resize_NWSE:
+		return "nwse-resize"
+	case .Resize_NESW:
+		return "nesw-resize"
+	case .Move:
+		return "move"
+	case .Not_Allowed:
+		return "not-allowed"
+	}
+	return "default"
 }
 
 @(private = "file")

@@ -13,6 +13,7 @@
 package window_null
 
 import "base:runtime"
+import "core:slice"
 import "core:strings"
 
 import core "../../core"
@@ -25,6 +26,36 @@ state: struct {
 	on_resize: proc(),
 	events:    [dynamic]core.Event,
 	clipboard: string, // stands in for the system's
+	cursor:    Cursor_State,
+	cursors:   [dynamic]Cursor_Image, // handle N is cursors[N - 1]
+}
+
+// What the null window shows as its cursor, for tests: whether it is
+// visible, and the system shape or the custom cursor (custom != 0) set last.
+Cursor_State :: struct {
+	visible: bool,
+	system:  core.System_Cursor,
+	custom:  core.Cursor_Handle,
+}
+
+// A custom cursor as the null window was given it: a copy of its pixels.
+Cursor_Image :: struct {
+	pixels:        []u8,
+	width, height: int,
+	hot_x, hot_y:  int,
+	live:          bool, // false once destroyed
+}
+
+// The cursor shown now.
+cursor_state :: proc() -> Cursor_State {
+	return state.cursor
+}
+
+// A custom cursor's image, while it lives.
+cursor_image :: proc(handle: core.Cursor_Handle) -> (image: Cursor_Image, ok: bool) {
+	if handle == 0 || int(handle) > len(state.cursors) {return}
+	image = state.cursors[handle - 1]
+	return image, image.live
 }
 
 // Returns a Window_Backend vtable for a window that does not exist.
@@ -40,7 +71,9 @@ backend :: proc(scale: f32 = 1) -> core.Window_Backend {
 		get_events = null_get_events,
 		set_cursor_visible = null_set_cursor_visible,
 		set_system_cursor = null_set_system_cursor,
+		create_cursor = null_create_cursor,
 		set_custom_cursor = null_set_custom_cursor,
+		destroy_cursor = null_destroy_cursor,
 		set_window_mode = null_set_window_mode,
 		get_clipboard = null_get_clipboard,
 		set_clipboard = null_set_clipboard,
@@ -71,12 +104,17 @@ null_init :: proc(width, height: int, _: string, on_resize: proc()) {
 	state.width = width
 	state.height = height
 	state.on_resize = on_resize
+	state.cursor = {
+		visible = true,
+	}
 }
 
 @(private = "file")
 null_shutdown :: proc() {
 	delete(state.events)
 	delete(state.clipboard)
+	for image in state.cursors {delete(image.pixels)}
+	delete(state.cursors)
 	state = {}
 }
 
@@ -110,13 +148,55 @@ null_get_events :: proc() -> []core.Event {
 }
 
 @(private = "file")
-null_set_cursor_visible :: proc(_: bool) {}
+null_set_cursor_visible :: proc(visible: bool) {
+	state.cursor.visible = visible
+}
 
 @(private = "file")
-null_set_system_cursor :: proc(_: core.System_Cursor) {}
+null_set_system_cursor :: proc(cursor: core.System_Cursor) {
+	state.cursor.system = cursor
+	state.cursor.custom = 0
+}
 
 @(private = "file")
-null_set_custom_cursor :: proc(_: []u8, _, _, _, _: int) {}
+null_create_cursor :: proc(pixels: []u8, width, height, hot_x, hot_y: int) -> core.Cursor_Handle {
+	if width <= 0 || height <= 0 || len(pixels) < width * height * 4 {return 0}
+	image := Cursor_Image {
+		pixels = slice.clone(pixels[:width * height * 4]),
+		width  = width,
+		height = height,
+		hot_x  = hot_x,
+		hot_y  = hot_y,
+		live   = true,
+	}
+	for slot, i in state.cursors {
+		if !slot.live {
+			delete(slot.pixels)
+			state.cursors[i] = image
+			return core.Cursor_Handle(i + 1)
+		}
+	}
+	append(&state.cursors, image)
+	return core.Cursor_Handle(len(state.cursors))
+}
+
+@(private = "file")
+null_set_custom_cursor :: proc(handle: core.Cursor_Handle) {
+	if _, ok := cursor_image(handle); !ok {return}
+	state.cursor.custom = handle
+}
+
+@(private = "file")
+null_destroy_cursor :: proc(handle: core.Cursor_Handle) {
+	if _, ok := cursor_image(handle); !ok {return}
+	if state.cursor.custom == handle {
+		state.cursor.custom = 0
+		state.cursor.system = .Default
+	}
+	image := &state.cursors[handle - 1]
+	delete(image.pixels)
+	image^ = {}
+}
 
 @(private = "file")
 null_set_window_mode :: proc(_: core.Window_Mode) {}
