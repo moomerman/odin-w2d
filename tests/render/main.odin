@@ -78,6 +78,7 @@ tests := []Test {
 	{name = "frame_count", run = test_frame_count},
 	{name = "save_render_texture", run = test_save_render_texture},
 	{name = "negative_source_flips", run = test_negative_source_flips},
+	{name = "nine_slice", run = test_nine_slice},
 	{name = "audio_samples_play_on_their_frame", run = test_audio_samples_play},
 	{name = "audio_samples_resampled", run = test_audio_samples_resampled},
 	{name = "audio_reload_samples", run = test_audio_reload_samples},
@@ -1491,4 +1492,63 @@ test_audio_capture_wav :: proc(step: int) -> bool {
 		return true
 	}
 	return false
+}
+
+// A 6x6 picture with 2-pixel margins: red corners, green top and bottom
+// edges, yellow sides, and a middle of a blue column and a cyan one.
+// Drawn 4x, the corners keep their 8x8 size however big the box; with
+// Repeat the middle shows whole copies; a box smaller than its corners
+// shrinks them.
+test_nine_slice :: proc(step: int) -> bool {
+	R :: [4]u8{255, 0, 0, 255}
+	G :: [4]u8{0, 255, 0, 255}
+	Y :: [4]u8{255, 255, 0, 255}
+	B :: [4]u8{0, 0, 255, 255}
+	C :: [4]u8{0, 255, 255, 255}
+	rows := [6][6][4]u8 {
+		{R, R, G, G, R, R},
+		{R, R, G, G, R, R},
+		{Y, Y, B, C, Y, Y},
+		{Y, Y, B, C, Y, Y},
+		{R, R, G, G, R, R},
+		{R, R, G, G, R, R},
+	}
+	pixels: [6 * 6 * 4]u8
+	for row, y in rows {
+		for c, x in row {
+			c := c
+			copy(pixels[(y * 6 + x) * 4:], c[:])
+		}
+	}
+	tex := w.load_texture(pixels[:], 6, 6)
+	defer w.destroy_texture(&tex)
+	margins := w.Nine_Slice{2, 2, 2, 2}
+
+	w.draw_texture_nine_slice(tex, {0, 0, 6, 6}, margins, {10, 10, 200, 100}, scale = 4)
+	w.draw_texture_nine_slice(
+		tex,
+		{0, 0, 6, 6},
+		margins,
+		{10, 150, 202, 100},
+		scale = 4,
+		middle = .Repeat,
+	)
+	w.draw_texture_nine_slice(tex, {0, 0, 6, 6}, margins, {300, 10, 10, 10}, scale = 4)
+	s := snap()
+	expect_color(at(s, 12, 12), {255, 0, 0, 255}, "top-left corner")
+	expect_color(at(s, 16, 16), {255, 0, 0, 255}, "corner keeps its 8 px size")
+	expect_color(at(s, 20, 12), {0, 255, 0, 255}, "top edge starts after the corner")
+	expect_color(at(s, 205, 12), {255, 0, 0, 255}, "top-right corner")
+	expect_color(at(s, 12, 60), {255, 255, 0, 255}, "left edge")
+	expect_color(at(s, 205, 105), {255, 0, 0, 255}, "bottom-right corner")
+	expect_color(at(s, 60, 60), {0, 0, 255, 255}, "stretched middle: blue half")
+	expect_color(at(s, 150, 60), {0, 255, 255, 255}, "stretched middle: cyan half")
+	expect_color(at(s, 20, 200), {0, 0, 255, 255}, "repeated middle, first copy blue")
+	expect_color(at(s, 24, 200), {0, 255, 255, 255}, "repeated middle, first copy cyan")
+	expect_color(at(s, 28, 200), {0, 0, 255, 255}, "repeated middle, second copy")
+	expect_color(at(s, 203, 200), {0, 0, 255, 255}, "repeated middle, last copy cut short")
+	expect_color(at(s, 207, 200), {255, 255, 0, 255}, "right edge after the cut copy")
+	expect_color(at(s, 301, 11), {255, 0, 0, 255}, "small box: top-left corner")
+	expect_color(at(s, 308, 18), {255, 0, 0, 255}, "small box: corners shrink to fit")
+	return true
 }
