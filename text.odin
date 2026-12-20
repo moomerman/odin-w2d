@@ -68,8 +68,11 @@ text_shutdown :: proc() {
 	fontstash.Destroy(&text_state.fs)
 }
 
-// Load a font from TTF data. Returns a Font handle.
+// Load a font from TTF data. Returns a Font handle; 0 (no font) before the
+// renderer is up, as in a test with no window, where text draws nothing
+// and measures as nothing.
 load_font :: proc(data: []u8) -> Font {
+	if text_state.fonts == nil {return Font(0)}
 	fs := &text_state.fs
 	idx := fontstash.AddFontMem(fs, "font", data, false)
 	if idx == fontstash.INVALID {
