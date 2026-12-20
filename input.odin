@@ -1,6 +1,8 @@
 package engine
 
 import "core"
+import "core:image"
+import "core:log"
 import "core:unicode/utf8"
 
 @(private = "file")
@@ -350,7 +352,7 @@ set_gamepad_vibration :: proc(gamepad: Gamepad_Index, left, right: f32, duration
 	ctx.gamepad.set_vibration(gamepad, left, right, duration)
 }
 
-// Show the OS cursor.
+// Show the OS cursor: whichever one was set last, system or custom.
 show_cursor :: proc() {
 	ctx.window.set_cursor_visible(true)
 }
@@ -360,14 +362,120 @@ hide_cursor :: proc() {
 	ctx.window.set_cursor_visible(false)
 }
 
-// Set the cursor to a system cursor shape.
-set_cursor :: proc(cursor: System_Cursor) {
+// Show a system cursor shape, or a custom cursor made with create_cursor or
+// load_cursor:
+//
+//     w.set_cursor(.Pointer)
+//     w.set_cursor(sword_cursor)
+set_cursor :: proc {
+	set_system_cursor,
+	set_cursor_image,
+}
+
+// Show a system cursor shape.
+set_system_cursor :: proc(cursor: System_Cursor) {
 	ctx.window.set_system_cursor(cursor)
 }
 
-// Set a custom cursor from RGBA pixel data.
+// Show a custom cursor made with create_cursor or load_cursor. A zero
+// Cursor (one that failed to be made, or was destroyed) changes nothing.
+set_cursor_image :: proc(cursor: Cursor) {
+	if cursor.handle == 0 {return}
+	ctx.window.set_custom_cursor(cursor.handle)
+}
+
+// A custom OS cursor: an image the platform draws at the pointer, so it
+// moves with no lag, made once and then shown with set_cursor as often as
+// you like.
+Cursor :: struct {
+	handle:       core.Cursor_Handle, // 0: no cursor
+	width:        int, // in the image's pixels, after scaling
+	height:       int,
+	hot_x, hot_y: int, // the pixel that is the pointer's position
+}
+
+// Make a custom cursor from straight-alpha RGBA8 pixels (row 0 at the top),
+// the same form load_texture takes. `hot_x, hot_y` is the pixel, in the
+// unscaled image, that is the pointer's position: 0, 0 for an arrow
+// pointing up-left, the middle for a crosshair. `scale` repeats each pixel
+// that many times across and down, to show pixel art bigger with its edges
+// kept sharp; the hot spot moves to the middle of its pixel's block
+// (hot_x * scale + scale / 2).
+//
+// Size: the OS draws the image at one image pixel per point, so on a 2x
+// (Retina) display macOS shows each pixel as a 2x2 block. 32x32 (after
+// scale) works everywhere; browsers ignore cursors over 128x128.
+//
+// Returns a zero Cursor if the platform refuses the image (and always under
+// a window backend with no cursor of its own). Free it with destroy_cursor.
+create_cursor :: proc(
+	pixels: []u8,
+	width, height: int,
+	hot_x: int = 0,
+	hot_y: int = 0,
+	scale: int = 1,
+) -> Cursor {
+	if width <= 0 || height <= 0 || len(pixels) < width * height * 4 {return {}}
+	s := max(scale, 1)
+	src := pixels[:width * height * 4]
+	if s > 1 {
+		src = scale_pixels(src, width, height, s)
+	}
+	defer if s > 1 {delete(src)}
+	hx := clamp(hot_x, 0, width - 1) * s + s / 2
+	hy := clamp(hot_y, 0, height - 1) * s + s / 2
+	handle := ctx.window.create_cursor(src, width * s, height * s, hx, hy)
+	if handle == 0 {return {}}
+	return Cursor{handle = handle, width = width * s, height = height * s, hot_x = hx, hot_y = hy}
+}
+
+// Make a custom cursor from an encoded image (PNG, BMP or TGA), as
+// create_cursor does from pixels.
+load_cursor :: proc(bytes: []u8, hot_x: int = 0, hot_y: int = 0, scale: int = 1) -> Cursor {
+	img, err := decode_image(bytes)
+	if err != nil {
+		log.errorf("[engine] failed to load cursor: %v", err)
+		return {}
+	}
+	defer image.destroy(img)
+	return create_cursor(img.pixels[:], img.width, img.height, hot_x, hot_y, scale)
+}
+
+// Free a custom cursor. If it is the cursor being shown, the Default
+// system cursor shows instead.
+destroy_cursor :: proc(cursor: ^Cursor) {
+	if cursor.handle != 0 {
+		ctx.window.destroy_cursor(cursor.handle)
+	}
+	cursor^ = {}
+}
+
+// Make a custom cursor from RGBA8 pixels and show it, in one call: for a
+// cursor set once. Each call frees the cursor the call before made, so to
+// switch between cursors, make them once with create_cursor instead.
 set_custom_cursor :: proc(pixels: []u8, width, height: int, hot_x: int = 0, hot_y: int = 0) {
-	ctx.window.set_custom_cursor(pixels, width, height, hot_x, hot_y)
+	previous := one_off_cursor
+	one_off_cursor = create_cursor(pixels, width, height, hot_x, hot_y)
+	set_cursor_image(one_off_cursor)
+	destroy_cursor(&previous)
+}
+
+@(private = "file")
+one_off_cursor: Cursor
+
+// Each pixel repeated `scale` times across and down.
+@(private = "file")
+scale_pixels :: proc(pixels: []u8, width, height, scale: int) -> []u8 {
+	out := make([]u8, width * height * scale * scale * 4)
+	out_width := width * scale
+	for y in 0 ..< height * scale {
+		for x in 0 ..< out_width {
+			src := ((y / scale) * width + x / scale) * 4
+			dst := (y * out_width + x) * 4
+			copy(out[dst:dst + 4], pixels[src:src + 4])
+		}
+	}
+	return out
 }
 
 //-----------------//

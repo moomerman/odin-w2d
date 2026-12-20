@@ -113,6 +113,19 @@ load_texture_from_file :: proc(path: string) -> Texture {
 	return tex
 }
 
+// Make a custom cursor from a registered asset path, or a file on disk
+// (desktop only), as load_cursor does.
+load_cursor_from_file :: proc(
+	path: string,
+	hot_x: int = 0,
+	hot_y: int = 0,
+	scale: int = 1,
+) -> Cursor {
+	data, owned := asset_resolve_or_panic(path)
+	defer if owned {delete(data)}
+	return load_cursor(data, hot_x, hot_y, scale)
+}
+
 // Load a custom WGSL shader from a registered asset path, or from a file on
 // disk (desktop only). In dev mode the file is watched and recompiled in
 // place when it changes; if the new source fails to compile, the previous

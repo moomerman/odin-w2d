@@ -37,8 +37,17 @@ last_mouse_pos: core.Vec2
 @(private = "file")
 have_mouse_pos: bool
 
+// The cursor shown (nil: GLFW's default arrow), the system shapes made so
+// far (each made once, on first use), and the custom cursors by handle
+// (handle N is custom_cursors[N - 1]; nil once destroyed).
 @(private = "file")
 current_cursor: glfw.CursorHandle
+
+@(private = "file")
+system_cursors: [core.System_Cursor]glfw.CursorHandle
+
+@(private = "file")
+custom_cursors: [dynamic]glfw.CursorHandle
 
 @(private = "file")
 current_window_mode: core.Window_Mode
@@ -59,7 +68,9 @@ backend :: proc() -> core.Window_Backend {
 		get_events = glfw_get_events,
 		set_cursor_visible = glfw_set_cursor_visible,
 		set_system_cursor = glfw_set_system_cursor,
+		create_cursor = glfw_create_cursor,
 		set_custom_cursor = glfw_set_custom_cursor,
+		destroy_cursor = glfw_destroy_cursor,
 		set_window_mode = glfw_set_window_mode,
 		get_clipboard = glfw_get_clipboard,
 		set_clipboard = glfw_set_clipboard,
@@ -163,10 +174,16 @@ init_hints :: proc() {
 glfw_shutdown :: proc() {
 	delete(events)
 	momentum_shutdown()
-	if current_cursor != nil {
-		glfw.DestroyCursor(current_cursor)
-		current_cursor = nil
+	for &cursor in system_cursors {
+		if cursor != nil {glfw.DestroyCursor(cursor)}
+		cursor = nil
 	}
+	for cursor in custom_cursors {
+		if cursor != nil {glfw.DestroyCursor(cursor)}
+	}
+	delete(custom_cursors)
+	custom_cursors = nil
+	current_cursor = nil
 	if window != nil {
 		glfw.DestroyWindow(window)
 		window = nil
@@ -236,28 +253,61 @@ glfw_set_system_cursor :: proc(cursor: core.System_Cursor) {
 	}
 	// Some platforms lack a shape (GLFW reports CURSOR_UNAVAILABLE); keep
 	// the current cursor then.
-	set_cursor(glfw.CreateStandardCursor(shape))
+	if system_cursors[cursor] == nil {
+		system_cursors[cursor] = glfw.CreateStandardCursor(shape)
+	}
+	show_cursor(system_cursors[cursor])
 }
 
 @(private = "file")
-glfw_set_custom_cursor :: proc(pixels: []u8, width, height, hot_x, hot_y: int) {
-	if len(pixels) < width * height * 4 {return}
+glfw_create_cursor :: proc(pixels: []u8, width, height, hot_x, hot_y: int) -> core.Cursor_Handle {
+	if width <= 0 || height <= 0 || len(pixels) < width * height * 4 {return 0}
 	image := glfw.Image {
 		width  = c.int(width),
 		height = c.int(height),
 		pixels = raw_data(pixels),
 	}
-	set_cursor(glfw.CreateCursor(&image, c.int(hot_x), c.int(hot_y)))
+	cursor := glfw.CreateCursor(&image, c.int(hot_x), c.int(hot_y))
+	if cursor == nil {return 0}
+	for slot, i in custom_cursors {
+		if slot == nil {
+			custom_cursors[i] = cursor
+			return core.Cursor_Handle(i + 1)
+		}
+	}
+	append(&custom_cursors, cursor)
+	return core.Cursor_Handle(len(custom_cursors))
 }
 
 @(private = "file")
-set_cursor :: proc(new_cursor: glfw.CursorHandle) {
-	if new_cursor == nil {return}
-	glfw.SetCursor(window, new_cursor)
-	if current_cursor != nil {
-		glfw.DestroyCursor(current_cursor)
+glfw_set_custom_cursor :: proc(handle: core.Cursor_Handle) {
+	show_cursor(custom_cursor(handle))
+}
+
+@(private = "file")
+glfw_destroy_cursor :: proc(handle: core.Cursor_Handle) {
+	cursor := custom_cursor(handle)
+	if cursor == nil {return}
+	if cursor == current_cursor {
+		// GLFW reverts the window to its default arrow too.
+		glfw.SetCursor(window, nil)
+		current_cursor = nil
 	}
-	current_cursor = new_cursor
+	glfw.DestroyCursor(cursor)
+	custom_cursors[handle - 1] = nil
+}
+
+@(private = "file")
+custom_cursor :: proc(handle: core.Cursor_Handle) -> glfw.CursorHandle {
+	if handle == 0 || int(handle) > len(custom_cursors) {return nil}
+	return custom_cursors[handle - 1]
+}
+
+@(private = "file")
+show_cursor :: proc(cursor: glfw.CursorHandle) {
+	if cursor == nil || cursor == current_cursor {return}
+	glfw.SetCursor(window, cursor)
+	current_cursor = cursor
 }
 
 @(private = "file")
