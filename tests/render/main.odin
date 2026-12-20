@@ -1525,7 +1525,14 @@ test_nine_slice :: proc(step: int) -> bool {
 	margins := w.Nine_Slice{2, 2, 2, 2}
 
 	w.draw_texture_nine_slice(tex, {0, 0, 6, 6}, margins, {10, 10, 200, 100}, scale = 4)
-	w.draw_texture_nine_slice(tex, {0, 0, 6, 6}, margins, {10, 150, 202, 100}, scale = 4, middle = .Repeat)
+	w.draw_texture_nine_slice(
+		tex,
+		{0, 0, 6, 6},
+		margins,
+		{10, 150, 202, 100},
+		scale = 4,
+		middle = .Repeat,
+	)
 	w.draw_texture_nine_slice(tex, {0, 0, 6, 6}, margins, {300, 10, 10, 10}, scale = 4)
 	s := snap()
 	expect_color(at(s, 12, 12), {255, 0, 0, 255}, "top-left corner")

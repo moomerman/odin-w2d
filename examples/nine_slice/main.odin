@@ -265,7 +265,10 @@ draw_town :: proc() {
 	for i in 0 ..< 14 {
 		x := f32((i * 97) % 300 + 10)
 		y := f32((i * 53) % 60 + 124)
-		w.draw_rect({x, y, 2, 2}, i % 2 == 0 ? w.Color{255, 205, 117, 255} : w.Color{239, 125, 87, 255})
+		w.draw_rect(
+			{x, y, 2, 2},
+			i % 2 == 0 ? w.Color{255, 205, 117, 255} : w.Color{239, 125, 87, 255},
+		)
 	}
 	w.draw_texture(npc_tex, NPC_POS)
 	w.draw_texture(hero_tex, HERO_POS)
@@ -315,7 +318,12 @@ dialog_box :: proc(skin: Skin, l: Line, shown: int, portrait: bool, more: bool) 
 choices :: proc(options: []string, picked: int) {
 	wd: f32 = 0
 	for o in options {wd = max(wd, w.measure_text(o, 8).x)}
-	r := w.Rect{312 - wd - 30, 124 - f32(len(options)) * 12 - 16, wd + 30, f32(len(options)) * 12 + 12}
+	r := w.Rect {
+		312 - wd - 30,
+		124 - f32(len(options)) * 12 - 16,
+		wd + 30,
+		f32(len(options)) * 12 + 12,
+	}
 	panel(blue, r)
 	for o, i in options {
 		y := r.y + 7 + f32(i) * 12
@@ -347,11 +355,17 @@ frame :: proc(dt: f32) {
 		speech_bubble("Space: Talk", NPC_POS + {6, 0})
 	case "dialog":
 		draw_town()
-		l := Line{"Old Sage", "Ah, a traveller! The well has run dry\nsince the moon went dark. Will you\nclimb the hill and see what's wrong?"}
+		l := Line {
+			"Old Sage",
+			"Ah, a traveller! The well has run dry\nsince the moon went dark. Will you\nclimb the hill and see what's wrong?",
+		}
 		dialog_box(blue, l, 70, true, false)
 	case "choice":
 		draw_town()
-		l := Line{"Old Sage", "Ah, a traveller! The well has run dry\nsince the moon went dark. Will you\nclimb the hill and see what's wrong?"}
+		l := Line {
+			"Old Sage",
+			"Ah, a traveller! The well has run dry\nsince the moon went dark. Will you\nclimb the hill and see what's wrong?",
+		}
 		dialog_box(blue, l, len(l.text), true, false)
 		choices({"I'll go.", "What's in it for me?", "Not now."}, 0)
 	case "bubble":
@@ -360,7 +374,10 @@ frame :: proc(dt: f32) {
 		speech_bubble("Huh?", HERO_POS + {6, 0})
 	case "parchment":
 		draw_town()
-		l := Line{"Old Sage", "Take this map. The old path is\noverrun, so keep to the river and\nyou'll find the stair."}
+		l := Line {
+			"Old Sage",
+			"Take this map. The old path is\noverrun, so keep to the river and\nyou'll find the stair.",
+		}
 		dialog_box(parchment, l, len(l.text), false, true)
 	}
 	w.pop_transform()
