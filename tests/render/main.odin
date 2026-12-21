@@ -72,6 +72,7 @@ tests := []Test {
 	{name = "text_pixel_font", run = test_text_pixel_font},
 	{name = "input_injection", run = test_input_injection},
 	{name = "text_input", run = test_text_input},
+	{name = "file_drop", run = test_file_drop},
 	{name = "clipboard", run = test_clipboard},
 	{name = "cursors", run = test_cursors},
 	{name = "scroll_units", run = test_scroll_units},
@@ -1094,6 +1095,41 @@ test_text_input :: proc(step: int) -> bool {
 		w.inject_key(.Backspace, false)
 	case 3:
 		expect(!w.key_pressed(.Backspace), "released")
+		return true
+	}
+	return false
+}
+
+// Files dropped on the window: injected, or as the window delivers them;
+// copied, so the event's strings can go; and gone the frame after.
+window_drop: [1]string
+
+test_file_drop :: proc(step: int) -> bool {
+	switch step {
+	case 0:
+		expect(len(w.get_dropped_files()) == 0, "nothing dropped yet")
+		paths := []string{"/tmp/hero sheet.png", "/tmp/props.png"}
+		w.inject_file_drop(paths, {30, 40})
+	case 1:
+		files := w.get_dropped_files()
+		expect(len(files) == 2, "both files arrive")
+		expect(
+			len(files) == 2 && files[0] == "/tmp/hero sheet.png" && files[1] == "/tmp/props.png",
+			"in order",
+		)
+		expect(w.get_drop_position() == {30, 40}, "where they were dropped")
+		expect(w.get_mouse_position() == {30, 40}, "the pointer is there too")
+		// The window's own strings, kept until the engine has copied them.
+		window_drop[0] = strings.clone("/home/me/über.png")
+		backend.headless_push_event(core.File_Drop_Event{paths = window_drop[:], pos = {5, 6}})
+	case 2:
+		delete(window_drop[0])
+		window_drop[0] = ""
+		files := w.get_dropped_files()
+		expect(len(files) == 1 && files[0] == "/home/me/über.png", "a window's drop arrives")
+		expect(w.get_drop_position() == {5, 6}, "at its position")
+	case 3:
+		expect(len(w.get_dropped_files()) == 0, "a drop lasts one frame")
 		return true
 	}
 	return false

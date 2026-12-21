@@ -602,6 +602,7 @@ automation_record_event :: proc(event: core.Event) {
 			script_name(e.key),
 			e.repeat && e.down ? "repeat" : e.down ? "down" : "up",
 		)
+	case core.File_Drop_Event: // not recorded: a script cannot replay files from another machine
 	case core.Text_Event:
 		if is_text_char(e.char) {
 			if e.char == '\\' || e.char == '"' {
